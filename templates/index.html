@@ -60,6 +60,7 @@ button.d{color:var(--bad);border-color:var(--bad);background:#fff;padding:4px 10
 <nav><button data-tab="kids"></button><button data-tab="group"></button><button data-tab="sort"></button><button data-tab="review"></button><button data-tab="files"></button><button data-tab="share"></button><button data-tab="set"></button></nav>
 <main>
 <div id="msg"></div>
+<p class="mut" id="tabIntro"></p>
 <div id="lb" class="hide"><button id="lbX">✕</button><button id="lbP">‹</button><img id="lbI"><button id="lbN">›</button><div id="lbC"></div></div>
 
 <section id="tab-kids">
@@ -127,6 +128,13 @@ button.d{color:var(--bad);border-color:var(--bad);background:#fff;padding:4px 10
 const T={en:{
 priv:"🔒 Everything stays on this PC. No photo or face data is sent anywhere.",
 tab_kids:"Children",tab_sort:"Sort an event",tab_review:"Review",tab_share:"Share",tab_set:"Settings & privacy",
+ intro_kids:"Save each child once (name, parent email, 2-3 face photos) so the app can recognise them in future events.",
+ intro_group:"No reference photos? The app finds every face, groups the same child together, and you name each group once.",
+ intro_sort:"Sorts an event's photos into one folder per saved child, using their reference photos. Unsure ones go to Review.",
+ intro_review:"Photos the app wasn't sure about. Pick the right child (or skip) so nothing goes to the wrong family.",
+ intro_files:"Browse the sorted folders: enlarge photos, move or copy between folders, rename folders, add new ones.",
+ intro_share:"A list of each family's folder and email, ready for sharing. Share only that family's folder.",
+ intro_set:"Adjust how strict the matching is, set the language, and read how your data is kept private (it never leaves this PC).",
 addKid:"Add a child",childName:"Name (also the folder name)",familyName:"Family name (folder name)",email:"Parent email (for sharing)",
 refPhoto:"Face photo(s) of the child",refHelp:"Clear, front-facing, good light. 2–3 photos from different days work best. Only the face data is saved, not the photo itself. Only add children whose parents have agreed.",
 add:"Add child",enrolled:"Enrolled children",none:"No children yet.",addPhoto:"Add photo",remove:"Remove",faceData:"face samples",
@@ -146,6 +154,13 @@ tab_group:"Group by face",grpTitle:"Group by face (no reference photos needed)",
 ja:{
 priv:"🔒 すべてこのPC内で処理されます。写真や顔データは外部に送信されません。",
 tab_kids:"お子様登録",tab_sort:"イベントを仕分け",tab_review:"確認",tab_share:"共有",tab_set:"設定・プライバシー",
+ intro_kids:"お子様を一度登録（名前・保護者のメール・顔写真2〜3枚）すると、今後のイベントで自動的に見つけられます。",
+ intro_group:"参照写真がなくてもOK。すべての顔を見つけて同じお子様ごとにまとめ、グループに一度だけ名前を付けます。",
+ intro_sort:"登録済みのお子様の参照写真をもとに、イベントの写真をお子様ごとのフォルダに仕分けます。自信のないものは「確認」へ。",
+ intro_review:"自動で判断できなかった写真です。正しいお子様を選ぶ（またはスキップ）ことで、違う家庭に届くのを防ぎます。",
+ intro_files:"仕分け済みフォルダを表示。写真の拡大、フォルダ間の移動・コピー、フォルダ名の変更、新規フォルダ作成ができます。",
+ intro_share:"各ご家庭のフォルダとメールアドレスの一覧です。そのご家庭のフォルダだけを共有してください。",
+ intro_set:"照合の厳しさや言語を設定し、データの扱い（このPCの外には出ません）を確認できます。",
 addKid:"お子様を追加",childName:"お名前（フォルダ名になります）",familyName:"家族名（フォルダ名）",email:"保護者のメール（共有用）",
 refPhoto:"お子様の顔写真",refHelp:"正面で明るく写った写真を、できれば別の日のものを2〜3枚。保存されるのは顔データのみで、写真自体は保存されません。保護者の同意が得られたお子様のみ登録してください。",
 add:"追加",enrolled:"登録済み",none:"まだ登録がありません。",addPhoto:"写真を追加",remove:"削除",faceData:"件の顔データ",
@@ -170,8 +185,9 @@ async function api(u,o={}){const r=await fetch(u,o);const j=await r.json().catch
 function trErr(m){return lang==='ja'&&T.ja.errs[m]?T.ja.errs[m]:m}
 const post=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
 function say(m,e){$('#msg').innerHTML=m?`<div class="msg ${e?'e':'o'}">${esc(m)}</div>`:'';if(m)setTimeout(()=>{if($('#msg').textContent==m)$('#msg').innerHTML=''},5000)}
-function i18n(){document.documentElement.lang=lang;document.title=t('appName');$$('#langTog button').forEach(b=>b.classList.toggle('on',b.dataset.lang===lang));$$('[data-ph]').forEach(e=>e.placeholder=t(e.dataset.ph));$$('[data-pickrow]').forEach(b=>b.textContent=t('browse'));$$('[data-rmrow]').forEach(b=>b.title=t('rmFolder'));$$('[data-t]').forEach(e=>e.textContent=t(e.dataset.t));$$('nav button').forEach(b=>b.textContent=t('tab_'+b.dataset.tab))}
-function show(n){tab=n;$$('main>section').forEach(s=>s.classList.toggle('hide',s.id!=='tab-'+n));$$('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===n));
+function i18n(){document.documentElement.lang=lang;document.title=t('appName');$$('#langTog button').forEach(b=>b.classList.toggle('on',b.dataset.lang===lang));$$('[data-ph]').forEach(e=>e.placeholder=t(e.dataset.ph));$$('[data-pickrow]').forEach(b=>b.textContent=t('browse'));$$('[data-rmrow]').forEach(b=>b.title=t('rmFolder'));$$('[data-t]').forEach(e=>e.textContent=t(e.dataset.t));$$('nav button').forEach(b=>b.textContent=t('tab_'+b.dataset.tab));intro()}
+function intro(){const e=$('#tabIntro');if(e)e.textContent=t('intro_'+tab)}
+function show(n){tab=n;intro();$$('main>section').forEach(s=>s.classList.toggle('hide',s.id!=='tab-'+n));$$('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===n));
  if(n==='group')loadPending();if(n==='files')loadFolders();if(n==='review')loadReview();if(n==='share')loadShare()}
 async function load(){S=await api('/api/state');lang=S.settings.lang;i18n();
  $('#sAuto').value=S.settings.auto;$('#sRev').value=S.settings.review;$('#sMar').value=S.settings.margin;$('#sCl').value=S.settings.cluster;renderKids();fillEvents();show(tab);

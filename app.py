@@ -1,0 +1,325 @@
+"""Photo Sorter - local web app. Binds to 127.0.0.1 only; nothing leaves this PC."""
+import csv
+import io
+import os
+import subprocess
+import sys
+import threading
+import webbrowser
+from pathlib import Path
+
+from flask import Flask, abort, jsonify, request, send_file, send_from_directory
+
+from flask import Response
+
+from sorter import cluster, files, job
+from sorter.faces import FaceEngine, crop_face, read_image
+from sorter.store import DATA, Store
+
+PORT = int(os.environ.get("PHOTOSORTER_PORT", 5757))
+app = Flask(__name__, template_folder="templates")
+app.config["MAX_CONTENT_LENGTH"] = 200 * 1024 * 1024
+store = Store()
+engine = FaceEngine()
+OK_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+
+
+@app.before_request
+def guard():
+    # Blocks other websites from talking to this local app (CSRF / DNS rebinding).
+    if request.host not in OK_HOSTS:
+        abort(403)
+    if request.method != "GET":
+        o = request.headers.get("Origin")
+        if o and o.split("//", 1)[-1] not in OK_HOSTS:
+            abort(403)
+
+
+def err(msg, code=400):
+    return jsonify({"error": msg}), code
+
+
+@app.get("/")
+def index():
+    return (Path(app.root_path) / "templates" / "index.html").read_text(encoding="utf-8")
+
+
+@app.get("/api/state")
+def state():
+    kids = [{**c, "crops": store.face_files(c["id"])} for c in store.children]
+    return jsonify(children=kids, settings=store.settings, events=store.list_events(),
+                   families=sorted({c["family"] for c in store.children}), job=job.JOB)
+
+
+@app.post("/api/children")
+def add_child():
+    name = request.form.get("name", "").strip()
+    family = name  # one name: the child's name is also the folder name
+    email = request.form.get("email", "").strip()
+    cid = request.form.get("id")
+    if not cid and not name:
+        return err("Name is required.")
+    embs, crops, bad = [], [], 0
+    for f in request.files.getlist("photos"):
+        tmp = DATA / "_upload.tmp"
+        f.save(tmp)
+        img = read_image(tmp)
+        tmp.unlink(missing_ok=True)  # the reference photo itself is never kept
+        faces, small = engine.faces(img, min_px=48) if img is not None else ([], None)
+        if not faces:
+            bad += 1
+            continue
+        big = max(faces, key=lambda x: x.box[2] * x.box[3])
+        embs.append(big.emb)
+        crops.append(crop_face(small, big.box))
+    if not embs:
+        return err("No clear face found in the photo(s). Use a sharp, front-facing photo.")
+    c = store.get(cid) if cid else store.add_child(name, family, email)
+    if c is None:
+        return err("Unknown child", 404)
+    store.add_faces(c["id"], embs, crops)
+    return jsonify(ok=True, added=len(embs), skipped=bad)
+
+
+@app.delete("/api/children/<cid>")
+def del_child(cid):
+    store.delete_child(cid)
+    return jsonify(ok=True)
+
+
+@app.get("/faces/<name>")
+def face_img(name):
+    return send_from_directory(DATA / "faces", name)
+
+
+@app.post("/api/settings")
+def set_settings():
+    d = request.get_json(force=True)
+    for k, lo, hi in (("auto", 0.3, 0.9), ("review", 0.1, 0.8), ("margin", 0.0, 0.3)):
+        if k in d:
+            store.settings[k] = min(hi, max(lo, float(d[k])))
+    if "cluster" in d:
+        store.settings["cluster"] = min(0.8, max(0.25, float(d["cluster"])))
+    if d.get("lang") in ("en", "ja"):
+        store.settings["lang"] = d["lang"]
+    store.save_settings()
+    return jsonify(ok=True)
+
+
+@app.post("/api/pick-folder")
+def pick_folder():
+    code = ("import tkinter as t, tkinter.filedialog as d; r=t.Tk(); r.withdraw(); r.attributes('-topmost',True);"
+            "print(d.askdirectory() or '')")
+    p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    return jsonify(path=p.stdout.strip().replace("/", os.sep))
+
+
+@app.post("/api/sort")
+def sort():
+    d = request.get_json(force=True)
+    try:
+        slug = job.start_sort(store, engine, d.get("name") or "event", d.get("src", ""), d.get("out", ""), bool(d.get("videos")))
+    except (ValueError, RuntimeError) as e:
+        return err(str(e))
+    return jsonify(ok=True, slug=slug)
+
+
+@app.post("/api/cluster")
+def cluster_start():
+    d = request.get_json(force=True)
+    try:
+        slug = cluster.start_cluster(store, engine, d.get("name") or "event", d.get("src", ""), d.get("out", ""), bool(d.get("videos")))
+    except (ValueError, RuntimeError) as e:
+        return err(str(e))
+    return jsonify(ok=True, slug=slug)
+
+
+@app.get("/api/cluster")
+def cluster_list():
+    return jsonify(sessions=cluster.list_sessions())
+
+
+@app.get("/api/cluster/<slug>")
+def cluster_view(slug):
+    try:
+        return jsonify(cluster.view(store, slug))
+    except ValueError as e:
+        return err(str(e), 404)
+
+
+@app.get("/ccrop/<slug>/<int:k>.jpg")
+def cluster_crop(slug, k):
+    return send_from_directory(cluster.crop_dir(slug), f"{k}.jpg")
+
+
+@app.get("/cnf/<slug>/<int:i>.jpg")
+def cluster_nf(slug, i):
+    p = cluster.nf_dir(slug) / f"{i}.jpg"
+    if not p.exists():  # sessions made before previews existed: build it now
+        try:
+            data = files.small_jpeg(cluster.file_source(slug, i))
+        except ValueError:
+            abort(404)
+        if data is None:
+            abort(404)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+    return send_file(p, mimetype="image/jpeg")
+
+
+@app.post("/api/cluster/<slug>/apply")
+def cluster_apply(slug):
+    try:
+        return jsonify(ok=True, **cluster.apply(store, slug, (d := request.get_json(force=True)).get("groups", []), d.get("manual", [])))
+    except Exception as e:
+        return err(str(e))
+
+
+@app.delete("/api/cluster/<slug>")
+def cluster_discard(slug):
+    cluster.discard(slug)
+    return jsonify(ok=True)
+
+
+@app.get("/api/job")
+def job_state():
+    return jsonify(job.JOB)
+
+
+@app.get("/api/events/<slug>")
+def event(slug):
+    ev = store.load_event(slug)
+    if not ev:
+        return err("Not found", 404)
+    ev = {**ev, "share": job.share_rows(store, ev)}
+    return jsonify(ev)
+
+
+@app.get("/thumb/<slug>/<int:i>.jpg")
+def thumb(slug, i):
+    return send_from_directory(DATA / "thumbs" / job.safe_name(slug), f"{i}.jpg")
+
+
+@app.post("/api/events/<slug>/review/<int:i>")
+def review(slug, i):
+    try:
+        job.resolve_review(store, slug, i, request.get_json(force=True).get("families", []))
+    except Exception as e:
+        return err(str(e))
+    return jsonify(ok=True)
+
+
+@app.get("/api/events/<slug>/share.csv")
+def share_csv(slug):
+    p = DATA / "events" / f"{job.safe_name(slug)}_share.csv"
+    if not p.exists():
+        abort(404)
+    return send_file(p, as_attachment=True, download_name=p.name)
+
+
+def jpeg_response(data):
+    if data is None:
+        abort(404)
+    return Response(data, mimetype="image/jpeg", headers={"Cache-Control": "private, max-age=300"})
+
+
+@app.get("/api/events/<slug>/folders")
+def folders(slug):
+    try:
+        return jsonify(files.list_folders(store, slug))
+    except ValueError as e:
+        return err(str(e), 404)
+
+
+@app.get("/bthumb/<slug>.jpg")
+def bthumb(slug):
+    try:
+        p = files.thumb_path(store, slug, request.args.get("f", ""), request.args.get("n", ""))
+    except ValueError:
+        abort(404)
+    return send_file(p, mimetype="image/jpeg") if p else abort(404)
+
+
+@app.get("/bfull/<slug>.jpg")
+def bfull(slug):
+    try:
+        p = files.full_path(store, slug, request.args.get("f", ""), request.args.get("n", ""))
+    except ValueError:
+        abort(404)
+    return jpeg_response(files.full_jpeg(p))
+
+
+@app.post("/api/events/<slug>/files")
+def move_files(slug):
+    d = request.get_json(force=True)
+    try:
+        n = files.transfer(store, slug, d.get("items", []), d.get("dest", ""), d.get("mode", "move"))
+    except ValueError as e:
+        return err(str(e))
+    return jsonify(ok=True, done=n)
+
+
+@app.post("/api/rename")
+def rename():
+    d = request.get_json(force=True)
+    try:
+        return jsonify(ok=True, folders=files.rename_family(store, d.get("old", ""), d.get("new", "")))
+    except ValueError as e:
+        return err(str(e))
+
+
+@app.post("/api/events/<slug>/folder")
+def new_folder(slug):
+    try:
+        return jsonify(ok=True, name=files.create_folder(store, slug, request.get_json(force=True).get("name", "")))
+    except ValueError as e:
+        return err(str(e))
+
+
+@app.get("/cphoto/<slug>/<int:k>.jpg")
+def cluster_photo(slug, k):
+    try:
+        return jpeg_response(files.full_jpeg(cluster.face_source(slug, k)))
+    except ValueError:
+        abort(404)
+
+
+@app.get("/cnfphoto/<slug>/<int:i>.jpg")
+def cluster_nf_photo(slug, i):
+    try:
+        return jpeg_response(files.full_jpeg(cluster.file_source(slug, i)))
+    except ValueError:
+        abort(404)
+
+
+@app.get("/ephoto/<slug>/<int:i>.jpg")
+def event_photo(slug, i):
+    ev = store.load_event(job.safe_name(slug))
+    it = next((x for x in (ev or {}).get("items", []) if x["id"] == i), None)
+    if not it:
+        abort(404)
+    return jpeg_response(files.full_jpeg(Path(ev["src"]) / it["rel"]))
+
+
+@app.post("/api/open")
+def open_folder():
+    path = Path(request.get_json(force=True).get("path", ""))
+    allowed = [Path(e["out"]).resolve() for e in map(lambda s: store.load_event(s["slug"]), store.list_events()) if e]
+    if not path.is_dir() or not any(a == path.resolve() or a in path.resolve().parents for a in allowed):
+        return err("Not allowed")
+    os.startfile(path)  # Windows only
+    return jsonify(ok=True)
+
+
+@app.post("/api/wipe")
+def wipe():
+    if request.get_json(force=True).get("confirm") != "DELETE":
+        return err("Type DELETE to confirm.")
+    store.wipe_all()
+    return jsonify(ok=True)
+
+
+if __name__ == "__main__":
+    if "--no-browser" not in sys.argv:
+        threading.Timer(1.2, lambda: webbrowser.open(f"http://127.0.0.1:{PORT}/")).start()
+    app.run(host="127.0.0.1", port=PORT, threaded=True)

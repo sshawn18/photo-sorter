@@ -1,0 +1,56 @@
+# Photo Sorter
+
+Sorts event photos and videos into one folder per family using face recognition.
+**Everything runs on this PC.** No photo, video or face data is sent to any online service.
+
+## Install (Windows)
+1. Install Git once: `winget install -e --id Git.Git` (or from git-scm.com).
+2. Download the app:
+   ```
+   git clone https://github.com/sshawn18/photo-sorter.git
+   ```
+3. Open the `photo-sorter` folder and double-click **`start.bat`**. First run installs Python (if missing) and the libraries, which takes a few minutes. If it installed Python, close the window and double-click `start.bat` again.
+4. A page opens in your browser at http://127.0.0.1:5757 (only your PC can open it).
+
+## Updating
+Nothing to do: every time you double-click `start.bat` it fetches the latest version first. Your children, face data and settings live in the `data` folder, which is never overwritten or uploaded.
+
+## No Git?
+On the GitHub page choose **Code -> Download ZIP**, unzip, and double-click `start.bat`. (To update, download the new ZIP and copy your old `data` folder into it.)
+
+## Use
+1. **Children** - add each child (with their parents' consent): name (this is also the folder name), parent email, 2-3 clear face photos. Only face data (numbers) and a small face thumbnail are kept, never the reference photo.
+2. **Sort an event** - pick the folder of photos/videos and an output folder. Tip: use a folder inside *Google Drive for desktop* and the family folders sync to Drive.
+3. **Review** - photos the AI was unsure about. Tick the right families (or skip).
+4. **Share** - in Google Drive, share each family folder with that family's email only. **Never share `_Review` or `_Unsorted`.**
+
+Your originals are never changed - files are only copied.
+
+## See and rearrange the results (Folders tab)
+Click any photo to enlarge it (arrow keys to flip through, Esc to close). Tick photos (or Ctrl+click), then drag them onto a folder on the left to move them (hold Ctrl or Alt while dropping to copy), or use Copy / Cut / Paste (Ctrl+C / Ctrl+X / Ctrl+V work too). *New folder* creates one. This changes the real files in the output folder, never your originals.
+
+## Language
+Use the English / 日本語 switch at the top right. The choice is remembered.
+
+## No reference photos? Use "Group by face"
+Pick the event folder and press *Find faces and group*. Photos of the same child are clustered into groups. Name each group once (name = folder name, parent email), or pick an already-known child. Then *Create family folders*.
+- Same child split in two groups -> tick both, *Merge ticked*. Wrong face in a group -> click it to remove. Staff/strangers -> tick *Ignore* or leave unnamed.
+- Named children are saved, so the next event can use the normal *Sort an event* with no naming.
+- Tiny single faces (background strangers) are tucked under "Single faces".
+- Face data for the grouping session is deleted as soon as you create the folders (or press Discard).
+- Always glance at each group's thumbnails before naming: a mixed-up group would send photos to the wrong family.
+
+## How it decides
+- Confident match -> copied to that family's folder (a group photo goes to every family in it).
+- Unsure -> `_Review` queue for a human. No face -> `_Unsorted/No face`. Faces but nobody known -> `_Unsorted/No match`.
+- Videos: a frame every ~1.5 s (max 60). A family needs 2+ confident sightings so one bad frame can't misdeliver a clip.
+- Settings tab: raise the thresholds for stricter matching (fewer wrong sends, more review).
+- Very small or turned-away faces can't be matched - they end up in review/unsorted, never auto-sent.
+
+## Privacy
+- Server listens on 127.0.0.1 only and rejects requests from other websites.
+- Data folder: `data/` (embeddings, face thumbnails, event records). Delete a child to remove their data, or use *Settings -> Delete ALL face data*.
+- Parental consent and local privacy law (e.g. Japan's APPI) are the operator's responsibility.
+
+## Licences of bundled models
+YuNet face detector (MIT) and SFace recogniser (Apache-2.0), both from OpenCV Zoo - fine for business use and for sharing the tool.

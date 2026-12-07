@@ -12,7 +12,7 @@ from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 
 from flask import Response
 
-from sorter import cluster, files, job
+from sorter import cluster, dupes, files, job
 from sorter.faces import FaceEngine, crop_face, read_image
 from sorter.store import DATA, Store
 
@@ -139,7 +139,8 @@ def pick_folder():
 def sort():
     d = request.get_json(force=True)
     try:
-        slug = job.start_sort(store, engine, d.get("name") or "event", d.get("srcs") or d.get("src", ""), d.get("out", ""), bool(d.get("videos")))
+        slug = job.start_sort(store, engine, d.get("name") or "event", d.get("srcs") or d.get("src", ""), d.get("out", ""), bool(d.get("videos")),
+                              dupes.level(d.get("skip_dupes")))
     except (ValueError, RuntimeError) as e:
         return err(str(e))
     return jsonify(ok=True, slug=slug)
@@ -149,7 +150,8 @@ def sort():
 def cluster_start():
     d = request.get_json(force=True)
     try:
-        slug = cluster.start_cluster(store, engine, d.get("name") or "event", d.get("srcs") or d.get("src", ""), d.get("out", ""), bool(d.get("videos")))
+        slug = cluster.start_cluster(store, engine, d.get("name") or "event", d.get("srcs") or d.get("src", ""), d.get("out", ""), bool(d.get("videos")),
+                                     dupes.level(d.get("skip_dupes")))
     except (ValueError, RuntimeError) as e:
         return err(str(e))
     return jsonify(ok=True, slug=slug)
@@ -278,6 +280,19 @@ def move_files(slug):
     except ValueError as e:
         return err(str(e))
     return jsonify(ok=True, done=n)
+
+
+@app.get("/api/undo")
+def undo_state():
+    return jsonify(undo=files.undo_info())
+
+
+@app.post("/api/undo")
+def undo():
+    try:
+        return jsonify(ok=True, **files.undo_last(store))
+    except ValueError as e:
+        return err(str(e))
 
 
 @app.post("/api/rename")

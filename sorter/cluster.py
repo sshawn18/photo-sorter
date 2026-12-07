@@ -23,17 +23,20 @@ def _paths(slug):
     return CDIR / slug, CDIR / f"{slug}.json"
 
 
-def start_cluster(store, engine, name, srcs, out_root, videos=False):
+def start_cluster(store, engine, name, srcs, out_root, videos=False, dup_level=None):
     if J.JOB["running"]:
         raise RuntimeError("A job is already running.")
     slug, srcs, out, items = J.prepare(name, srcs, out_root, videos)
     J.JOB.update(running=True, mode="cluster", total=len(items), done=0, current="", error=None, slug=slug)
-    threading.Thread(target=_run, args=(store, engine, slug, name, srcs, out, items), daemon=True).start()
+    threading.Thread(target=_run, args=(store, engine, slug, name, srcs, out, items, dup_level), daemon=True).start()
     return slug
 
 
-def _run(store, engine, slug, name, srcs, out, items):
+def _run(store, engine, slug, name, srcs, out, items, dup_level=None):
     try:
+        skipped = []
+        if dup_level is not None:
+            items, skipped = J.drop_duplicates(items, dup_level)
         d, meta = _paths(slug)
         shutil.rmtree(d, ignore_errors=True)
         (d / "crops").mkdir(parents=True)
@@ -86,7 +89,8 @@ def _run(store, engine, slug, name, srcs, out, items):
         meta.write_text(json.dumps({
             "slug": slug, "name": name, "src": str(srcs[0]), "srcs": [str(s) for s in srcs], "out": str(out),
             "created": datetime.now().isoformat(timespec="seconds"),
-            "files": [rel for _p, rel in items], "paths": [str(p) for p, _rel in items], "vids": vids, "nframes": nframes,
+            "files": [rel for _p, rel in items], "paths": [str(p) for p, _rel in items],
+            "dups": [{"path": str(p), "rel": rel, "of": of} for p, rel, of in skipped], "vids": vids, "nframes": nframes,
             "faces": faces, "clusters": clusters}), encoding="utf-8")
     except Exception as e:
         J.JOB["error"] = str(e)
@@ -128,7 +132,7 @@ def view(store, slug):
     nofaces = [{"fi": i, "rel": rel, "thumb": True}
                for i, rel in enumerate(m["files"]) if i not in withface]
     return {"slug": m["slug"], "name": m["name"], "total": len(m["files"]), "noface": len(nofaces),
-            "nofaces": nofaces, "out_dir": m["out"], "clusters": cl}
+            "nofaces": nofaces, "out_dir": m["out"], "clusters": cl, "dups": len(m.get("dups", []))}
 
 
 def crop_dir(slug):
@@ -205,7 +209,11 @@ def apply(store, slug, groups, manual=()):
         if fams and 0 <= x.get("fi", -1) < len(m["files"]):
             hand[x["fi"]] = fams
     out = Path(m["out"])
-    counts = {"sorted": 0, "review": 0, "noface": 0, "nomatch": 0, "error": 0}
+    counts = {"sorted": 0, "review": 0, "noface": 0, "nomatch": 0, "error": 0, "duplicate": 0}
+    for dp in m.get("dups", []):  # skipped as duplicates: kept aside, never sent to a family
+        if Path(dp["path"]).is_file():
+            J.copy_unique(Path(dp["path"]), out / "_Skipped duplicates")
+            counts["duplicate"] += 1
     for i, rel in enumerate(m["files"]):
         need = 2 if m["vids"][i] and m["nframes"][i] >= 4 else 1
         fams = sorted(f for f, n in per_file.get(i, {}).items() if n >= need)

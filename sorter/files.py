@@ -1,5 +1,6 @@
-"""Browse and rearrange the sorted output folders: thumbnails, full photos, move/copy."""
+"""Browse and rearrange the sorted output folders: thumbnails, full photos, move/copy, undo."""
 import hashlib
+import json
 import shutil
 from pathlib import Path
 
@@ -97,7 +98,78 @@ def full_path(store, slug, folder, name):
     return src
 
 
-def rename_family(store, old, new):
+UNDO_FILE = DATA / "undo.json"
+MAX_UNDO = 50
+
+
+def _journal():
+    try:
+        return json.loads(UNDO_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+
+
+def _push(entry):
+    UNDO_FILE.write_text(json.dumps((_journal() + [entry])[-MAX_UNDO:], ensure_ascii=False), encoding="utf-8")
+
+
+def undo_info():
+    """What 'Undo' would reverse right now, or None."""
+    j = _journal()
+    if not j:
+        return None
+    e = j[-1]
+    return {"op": e["op"], "count": e.get("count", 0), "dest": e.get("dest", ""), "old": e.get("old", ""), "new": e.get("new", ""), "steps": len(j)}
+
+
+def _within(out, p):
+    p, b = Path(p).resolve(), Path(out).resolve()
+    if p != b and b not in p.parents:
+        raise ValueError("Path not allowed.")
+    return p
+
+
+def undo_last(store):
+    """Reverse the newest move / copy / new folder / rename. Only touches files inside the
+    event's output folder; a copy is undone by removing the copies this app made."""
+    j = _journal()
+    if not j:
+        raise ValueError("Nothing to undo.")
+    e, n, ev = j[-1], 0, None
+    if e["op"] == "rename":
+        n = rename_family(store, e["new"], e["old"], log=False)  # raises (and keeps the step) if it can't
+    else:
+        ev, out = _event(store, e["slug"])
+        if e["op"] == "move":
+            for src, target in e["pairs"]:
+                src, target = _within(out, src), _within(out, target)
+                if target.is_file() and not src.exists():
+                    src.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(target), str(src))
+                    n += 1
+        elif e["op"] == "copy":
+            for f in e["files"]:
+                p = _within(out, f)
+                if p.is_file():
+                    p.unlink()
+                    n += 1
+        elif e["op"] == "mkdir":
+            try:
+                _within(out, e["path"]).rmdir()  # only if still empty
+                n = 1
+            except OSError:
+                pass
+    _journal_pop()
+    if ev:
+        J.write_share_csv(store, ev)
+    return {"op": e["op"], "count": n}
+
+
+def _journal_pop():
+    UNDO_FILE.write_text(json.dumps(_journal()[:-1], ensure_ascii=False), encoding="utf-8")
+
+
+def rename_family(store, old, new, log=True):
     """Rename a child's folder in every event and update the saved records, so the old
     name does not linger."""
     new = J.safe_name(new, "")
@@ -136,6 +208,8 @@ def rename_family(store, old, new):
             it["families"] = [new if f == old else f for f in it.get("families", [])]
         store.save_event(e)
         J.write_share_csv(store, e)
+    if log:
+        _push({"op": "rename", "old": old, "new": new})
     return len(done)
 
 
@@ -144,7 +218,10 @@ def create_folder(store, slug, name):
     name = J.safe_name(name, "")
     if not name:
         raise ValueError("Give the folder a name.")
+    existed = (out / name).exists()
     (out / name).mkdir(parents=True, exist_ok=True)
+    if not existed:
+        _push({"op": "mkdir", "slug": slug, "path": str(out / name), "dest": name})
     return name
 
 
@@ -156,7 +233,7 @@ def transfer(store, slug, items, dest, mode):
     dst = _inside(out, dest)
     if dst == out.resolve():
         raise ValueError("Pick a folder.")
-    done = 0
+    done, moved, copied = 0, [], []
     for it in items:
         src = _inside(out, it.get("folder", "")) / Path(it.get("name", "")).name
         if not src.is_file():
@@ -164,7 +241,7 @@ def transfer(store, slug, items, dest, mode):
         if src.parent == dst:
             continue
         if mode == "copy":
-            J.copy_unique(src, dst)
+            copied.append(str(J.copy_unique(src, dst)))
         else:
             dst.mkdir(parents=True, exist_ok=True)
             target, i = dst / src.name, 1
@@ -172,6 +249,11 @@ def transfer(store, slug, items, dest, mode):
                 target = dst / f"{src.stem}_{i}{src.suffix}"
                 i += 1
             shutil.move(str(src), str(target))
+            moved.append([str(src), str(target)])
         done += 1
     J.write_share_csv(store, ev)
+    if moved:
+        _push({"op": "move", "slug": slug, "dest": dest, "count": len(moved), "pairs": moved})
+    if copied:
+        _push({"op": "copy", "slug": slug, "dest": dest, "count": len(copied), "files": copied})
     return done

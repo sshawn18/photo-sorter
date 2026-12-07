@@ -9,6 +9,7 @@ from pathlib import Path
 
 import cv2
 
+from . import dupes
 from .faces import IMG_EXT, VID_EXT, read_image, sample_video
 from .store import DATA
 
@@ -102,6 +103,17 @@ def copy_unique(src, dst_dir):
         dst = dst_dir / f"{src.stem}_{i}{src.suffix}"
         i += 1
     shutil.copy2(src, dst)
+    return dst
+
+
+def drop_duplicates(items, threshold):
+    """Split off duplicate / near-identical photos, keeping the sharpest of each set."""
+    def progress(i, n, p):
+        JOB.update(total=n, done=i, current=p.name)
+
+    kept, skipped = dupes.split(items, threshold, progress)
+    JOB.update(total=len(kept), done=0)
+    return kept, skipped
 
 
 def prepare(name, srcs, out_root, videos=False):
@@ -146,7 +158,7 @@ def file_path(meta, rel, path=None):
     return Path(path) if path else Path(meta["src"]) / rel
 
 
-def start_sort(store, engine, name, srcs, out_root, videos=False):
+def start_sort(store, engine, name, srcs, out_root, videos=False, dup_level=None):
     if JOB["running"]:
         raise RuntimeError("A sort is already running.")
     slug, srcs, out, items = prepare(name, srcs, out_root, videos)
@@ -154,17 +166,22 @@ def start_sort(store, engine, name, srcs, out_root, videos=False):
     if not gallery:
         raise ValueError("Add at least one child with a face photo first.")
     JOB.update(running=True, mode="sort", total=len(items), done=0, current="", error=None, slug=slug)
-    t = threading.Thread(target=_run, args=(store, engine, gallery, slug, name, srcs, out, items), daemon=True)
+    t = threading.Thread(target=_run, args=(store, engine, gallery, slug, name, srcs, out, items, dup_level), daemon=True)
     t.start()
     return slug
 
 
-def _run(store, engine, gallery, slug, name, srcs, out, items_in):
+def _run(store, engine, gallery, slug, name, srcs, out, items_in, dup_level=None):
     try:
         cfg = store.settings
         thumbs = DATA / "thumbs" / slug
         shutil.rmtree(thumbs, ignore_errors=True)
-        items, counts = [], {"sorted": 0, "review": 0, "noface": 0, "nomatch": 0, "error": 0}
+        skipped = []
+        if dup_level is not None:
+            items_in, skipped = drop_duplicates(items_in, dup_level)
+            for p, _rel, _of in skipped:  # kept aside (not deleted) so a wrong call can be undone by hand
+                copy_unique(p, out / "_Skipped duplicates")
+        items, counts = [], {"sorted": 0, "review": 0, "noface": 0, "nomatch": 0, "error": 0, "duplicate": len(skipped)}
         fam_files = {}
         for i, (p, rel) in enumerate(items_in):
             JOB.update(done=i, current=p.name)
@@ -188,7 +205,8 @@ def _run(store, engine, gallery, slug, name, srcs, out, items_in):
             items.append(item)
         JOB.update(done=len(items_in), current="")
         ev = {"slug": slug, "name": name, "src": str(srcs[0]), "srcs": [str(s) for s in srcs], "out": str(out), "counts": counts,
-              "created": datetime.now().isoformat(timespec="seconds"), "items": items}
+              "created": datetime.now().isoformat(timespec="seconds"), "items": items,
+              "duplicates": [{"rel": rel, "of": of} for _p, rel, of in skipped]}
         store.save_event(ev)
         write_share_csv(store, ev)
     except Exception as e:

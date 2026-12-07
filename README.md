@@ -12,7 +12,14 @@ Sorts event photos and videos into one folder per family using face recognition.
 3. Open the `photo-sorter` folder and double-click **`start.bat`**. First run installs Python (if missing) and the libraries, which takes a few minutes. If it installed Python, close the window and double-click `start.bat` again.
 4. A page opens in your browser at http://127.0.0.1:5757 (only your PC can open it).
 
-## Install - Mac (macOS)
+## Install - Mac (macOS) - one line
+Open **Terminal** (Cmd+Space, type "Terminal") and paste:
+```
+curl -fsSL https://raw.githubusercontent.com/sshawn18/photo-sorter/main/install.sh | bash
+```
+It downloads the app into `~/PhotoSorter`, puts a **Photo Sorter** launcher on your Desktop, and starts it. If Python 3.10+ is missing it opens the Python download page - install it, then paste the same line again. From then on, just double-click **Photo Sorter** on the Desktop. (If macOS blocks the launcher the first time: right-click it -> Open -> Open.)
+
+## Install - Mac (macOS) - manual alternative
 1. Open **Terminal** and download the app (this also offers to install Apple's command-line tools if you don't have Git):
    ```
    git clone https://github.com/sshawn18/photo-sorter.git

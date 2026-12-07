@@ -3,7 +3,7 @@
 Sorts event photos and videos into one folder per family using face recognition.
 **Everything runs on this PC.** No photo, video or face data is sent to any online service.
 
-## Install (Windows)
+## Install - Windows
 1. Install Git once: `winget install -e --id Git.Git` (or from git-scm.com).
 2. Download the app:
    ```
@@ -12,11 +12,24 @@ Sorts event photos and videos into one folder per family using face recognition.
 3. Open the `photo-sorter` folder and double-click **`start.bat`**. First run installs Python (if missing) and the libraries, which takes a few minutes. If it installed Python, close the window and double-click `start.bat` again.
 4. A page opens in your browser at http://127.0.0.1:5757 (only your PC can open it).
 
+## Install - Mac (macOS)
+1. Open **Terminal** and download the app (this also offers to install Apple's command-line tools if you don't have Git):
+   ```
+   git clone https://github.com/sshawn18/photo-sorter.git
+   ```
+2. Install **Python 3.10 or newer** from https://www.python.org/downloads/macos/ (or `brew install python@3.12`).
+3. Open the `photo-sorter` folder in Finder and double-click **`start.command`**.
+   - If macOS says it can't be opened, right-click it -> **Open** -> **Open**.
+   - If nothing happens when you double-click, run `chmod +x start.command` in Terminal once, or start it with `bash start.command`.
+4. First run takes a few minutes. A page opens in your browser at http://127.0.0.1:5757.
+5. The **Browse** buttons use the normal Finder folder dialog. If macOS asks whether Terminal may access files / Google Drive, choose **Allow**.
+6. Google Drive on Mac: install *Drive for desktop*; your Drive appears in Finder under *Google Drive -> My Drive*. Choose folders there.
+
 ## Updating
-Nothing to do: every time you double-click `start.bat` it fetches the latest version first. Your children, face data and settings live in the `data` folder, which is never overwritten or uploaded.
+Nothing to do: every time you start the app (`start.bat` / `start.command`) it fetches the latest version first. Your children, face data and settings live in the `data` folder, which is never overwritten or uploaded.
 
 ## No Git?
-On the GitHub page choose **Code -> Download ZIP**, unzip, and double-click `start.bat`. (To update, download the new ZIP and copy your old `data` folder into it.)
+On the GitHub page choose **Code -> Download ZIP**, unzip, and double-click `start.bat` (Windows) or `start.command` (Mac; if it won't open, run `bash start.command` in Terminal). (To update, download the new ZIP and copy your old `data` folder into it.)
 
 ## Use
 1. **Children** - add each child (with their parents' consent): name (this is also the folder name), parent email, 2-3 clear face photos. Only face data (numbers) and a small face thumbnail are kept, never the reference photo.
@@ -27,7 +40,7 @@ On the GitHub page choose **Code -> Download ZIP**, unzip, and double-click `sta
 Your originals are never changed - files are only copied.
 
 ## See and rearrange the results (Folders tab)
-Click any photo to enlarge it (arrow keys to flip through, Esc to close). Tick photos (or Ctrl+click), then drag them onto a folder on the left to move them (hold Ctrl or Alt while dropping to copy), or use Copy / Cut / Paste (Ctrl+C / Ctrl+X / Ctrl+V work too). *New folder* creates one. This changes the real files in the output folder, never your originals.
+Click any photo to enlarge it (arrow keys to flip through, Esc to close). Tick photos (or Ctrl/Cmd+click), then drag them onto a folder on the left to move them (hold Ctrl/Option while dropping to copy), or use Copy / Cut / Paste (Ctrl/Cmd + C / X / V work too). *New folder* creates one. This changes the real files in the output folder, never your originals.
 
 ## Language
 Use the English / 日本語 switch at the top right. The choice is remembered.

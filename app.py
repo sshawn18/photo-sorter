@@ -48,7 +48,7 @@ def index():
 def state():
     kids = [{**c, "crops": store.face_files(c["id"])} for c in store.children]
     return jsonify(children=kids, settings=store.settings, events=store.list_events(),
-                   families=sorted({c["family"] for c in store.children}), job=job.JOB)
+                   families=sorted({c["family"] for c in store.children}), job=job.JOB, platform=sys.platform)
 
 
 @app.post("/api/children")
@@ -106,12 +106,33 @@ def set_settings():
     return jsonify(ok=True)
 
 
-@app.post("/api/pick-folder")
-def pick_folder():
+def open_path(path):
+    """Open a folder in Explorer (Windows), Finder (Mac) or the file manager (Linux)."""
+    if sys.platform.startswith("win"):
+        os.startfile(path)
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", str(path)])
+    else:
+        subprocess.Popen(["xdg-open", str(path)])
+
+
+def choose_folder():
+    if sys.platform == "darwin":  # native Finder dialog; doesn't need Tk
+        p = subprocess.run(["osascript", "-e", "tell me to activate", "-e", 'POSIX path of (choose folder with prompt "Photo Sorter")'],
+                           capture_output=True, text=True)
+        return p.stdout.strip().rstrip("/") if p.returncode == 0 else ""
     code = ("import tkinter as t, tkinter.filedialog as d; r=t.Tk(); r.withdraw(); r.attributes('-topmost',True);"
             "print(d.askdirectory() or '')")
     p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
-    return jsonify(path=p.stdout.strip().replace("/", os.sep))
+    return p.stdout.strip().replace("/", os.sep)
+
+
+@app.post("/api/pick-folder")
+def pick_folder():
+    try:
+        return jsonify(path=choose_folder())
+    except Exception:
+        return err("Couldn't open the folder picker. Type or paste the folder path instead.")
 
 
 @app.post("/api/sort")
@@ -307,7 +328,7 @@ def open_folder():
     allowed = [Path(e["out"]).resolve() for e in map(lambda s: store.load_event(s["slug"]), store.list_events()) if e]
     if not path.is_dir() or not any(a == path.resolve() or a in path.resolve().parents for a in allowed):
         return err("Not allowed")
-    os.startfile(path)  # Windows only
+    open_path(path)
     return jsonify(ok=True)
 
 

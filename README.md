@@ -32,6 +32,9 @@ It downloads the app into `~/PhotoSorter`, puts a **Photo Sorter** launcher on y
 5. The **Browse** buttons use the normal Finder folder dialog. If macOS asks whether Terminal may access files / Google Drive, choose **Allow**.
 6. Google Drive on Mac: install *Drive for desktop*; your Drive appears in Finder under *Google Drive -> My Drive*. Choose folders there.
 
+## Desktop shortcut (Windows)
+Double-click **`create-shortcut.bat`** once. A **Photo Sorter** shortcut appears on your Desktop; from then on that is the one-click way to start the app. (Mac: the one-line installer already puts a launcher on your Desktop.)
+
 ## Updating
 Nothing to do: every time you start the app (`start.bat` / `start.command`) it fetches the latest version first. Your children, face data and settings live in the `data` folder, which is never overwritten or uploaded.
 

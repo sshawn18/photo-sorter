@@ -23,23 +23,23 @@ def _paths(slug):
     return CDIR / slug, CDIR / f"{slug}.json"
 
 
-def start_cluster(store, engine, name, src, out_root, videos=False):
+def start_cluster(store, engine, name, srcs, out_root, videos=False):
     if J.JOB["running"]:
         raise RuntimeError("A job is already running.")
-    slug, src, out, files = J.prepare(name, src, out_root, videos)
-    J.JOB.update(running=True, mode="cluster", total=len(files), done=0, current="", error=None, slug=slug)
-    threading.Thread(target=_run, args=(store, engine, slug, name, src, out, files), daemon=True).start()
+    slug, srcs, out, items = J.prepare(name, srcs, out_root, videos)
+    J.JOB.update(running=True, mode="cluster", total=len(items), done=0, current="", error=None, slug=slug)
+    threading.Thread(target=_run, args=(store, engine, slug, name, srcs, out, items), daemon=True).start()
     return slug
 
 
-def _run(store, engine, slug, name, src, out, files):
+def _run(store, engine, slug, name, srcs, out, items):
     try:
         d, meta = _paths(slug)
         shutil.rmtree(d, ignore_errors=True)
         (d / "crops").mkdir(parents=True)
         (d / "nf").mkdir()
         embs, faces, nframes, vids = [], [], [], []
-        for i, p in enumerate(files):
+        for i, (p, _rel) in enumerate(items):
             J.JOB.update(done=i, current=p.name)
             vid = p.suffix.lower() in VID_EXT
             vids.append(vid)
@@ -84,9 +84,9 @@ def _run(store, engine, slug, name, src, out, files):
                 c["suggest"] = {"child_id": best[1]["id"], "name": best[1]["name"], "score": round(best[0], 3)}
             clusters.append(c)
         meta.write_text(json.dumps({
-            "slug": slug, "name": name, "src": str(src), "out": str(out),
+            "slug": slug, "name": name, "src": str(srcs[0]), "srcs": [str(s) for s in srcs], "out": str(out),
             "created": datetime.now().isoformat(timespec="seconds"),
-            "files": [str(p.relative_to(src)) for p in files], "vids": vids, "nframes": nframes,
+            "files": [rel for _p, rel in items], "paths": [str(p) for p, _rel in items], "vids": vids, "nframes": nframes,
             "faces": faces, "clusters": clusters}), encoding="utf-8")
     except Exception as e:
         J.JOB["error"] = str(e)
@@ -135,11 +135,15 @@ def crop_dir(slug):
     return _paths(slug)[0] / "crops"
 
 
+def _fpath(m, i):
+    return J.file_path(m, m["files"][i], m["paths"][i] if m.get("paths") else None)
+
+
 def file_source(slug, fi):
     m = _load(slug)
     if not 0 <= fi < len(m["files"]):
         raise ValueError("Unknown file")
-    return Path(m["src"]) / m["files"][fi]
+    return _fpath(m, fi)
 
 
 def face_source(slug, k):
@@ -147,7 +151,7 @@ def face_source(slug, k):
     f = next((f for f in m["faces"] if f["k"] == k), None)
     if f is None:
         raise ValueError("Unknown face")
-    return Path(m["src"]) / m["files"][f["fi"]]
+    return _fpath(m, f["fi"])
 
 
 def nf_dir(slug):
@@ -200,12 +204,12 @@ def apply(store, slug, groups, manual=()):
         fams = sorted({f for f in x.get("families", []) if f in known})
         if fams and 0 <= x.get("fi", -1) < len(m["files"]):
             hand[x["fi"]] = fams
-    src, out = Path(m["src"]), Path(m["out"])
+    out = Path(m["out"])
     counts = {"sorted": 0, "review": 0, "noface": 0, "nomatch": 0, "error": 0}
     for i, rel in enumerate(m["files"]):
         need = 2 if m["vids"][i] and m["nframes"][i] >= 4 else 1
         fams = sorted(f for f, n in per_file.get(i, {}).items() if n >= need)
-        p = src / rel
+        p = _fpath(m, i)
         if i in hand and i not in has_face:
             for f in hand[i]:
                 J.copy_unique(p, out / J.safe_name(f))
@@ -220,7 +224,7 @@ def apply(store, slug, groups, manual=()):
         else:
             J.copy_unique(p, out / "_Unsorted" / "No face")
             counts["noface"] += 1
-    ev = {"slug": m["slug"], "name": m["name"], "src": m["src"], "out": m["out"], "counts": counts,
+    ev = {"slug": m["slug"], "name": m["name"], "src": m["src"], "srcs": m.get("srcs", [m["src"]]), "out": m["out"], "counts": counts,
           "created": datetime.now().isoformat(timespec="seconds"), "items": []}
     store.save_event(ev)
     J.write_share_csv(store, ev)

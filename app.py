@@ -139,7 +139,7 @@ def pick_folder():
 def sort():
     d = request.get_json(force=True)
     try:
-        slug = job.start_sort(store, engine, d.get("name") or "event", d.get("src", ""), d.get("out", ""), bool(d.get("videos")))
+        slug = job.start_sort(store, engine, d.get("name") or "event", d.get("srcs") or d.get("src", ""), d.get("out", ""), bool(d.get("videos")))
     except (ValueError, RuntimeError) as e:
         return err(str(e))
     return jsonify(ok=True, slug=slug)
@@ -149,7 +149,7 @@ def sort():
 def cluster_start():
     d = request.get_json(force=True)
     try:
-        slug = cluster.start_cluster(store, engine, d.get("name") or "event", d.get("src", ""), d.get("out", ""), bool(d.get("videos")))
+        slug = cluster.start_cluster(store, engine, d.get("name") or "event", d.get("srcs") or d.get("src", ""), d.get("out", ""), bool(d.get("videos")))
     except (ValueError, RuntimeError) as e:
         return err(str(e))
     return jsonify(ok=True, slug=slug)
@@ -319,7 +319,7 @@ def event_photo(slug, i):
     it = next((x for x in (ev or {}).get("items", []) if x["id"] == i), None)
     if not it:
         abort(404)
-    return jpeg_response(files.full_jpeg(Path(ev["src"]) / it["rel"]))
+    return jpeg_response(files.full_jpeg(job.file_path(ev, it["rel"], it.get("path"))))
 
 
 @app.post("/api/open")

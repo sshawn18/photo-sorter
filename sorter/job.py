@@ -104,51 +104,75 @@ def copy_unique(src, dst_dir):
     shutil.copy2(src, dst)
 
 
-def prepare(name, src, out_root, videos=False):
-    """Validate folders and list media files. Returns (slug, src, out, files)."""
-    src, out_root = Path(src), Path(out_root)
-    if not src.is_dir():
+def prepare(name, srcs, out_root, videos=False):
+    """Validate folders and list media files from one or more photo folders.
+    Returns (slug, [src folders], out folder, [(path, display_name), ...])."""
+    if isinstance(srcs, (str, Path)):
+        srcs = [srcs]
+    uniq = {}
+    for s in srcs:
+        if str(s).strip():
+            uniq.setdefault(str(Path(s).resolve()).lower(), Path(s))  # the same folder listed twice counts once
+    srcs = list(uniq.values())
+    if not srcs:
+        raise ValueError("Choose at least one photo folder.")
+    if not all(s.is_dir() for s in srcs):
         raise ValueError("The photo folder doesn't exist.")
+    out_root = Path(out_root)
     if not str(out_root).strip() or str(out_root) == ".":
         raise ValueError("Choose where to put the sorted folders.")
     slug = safe_name(name, "event")
     out = out_root / slug
-    if out.resolve() == src.resolve() or src.resolve() in out.resolve().parents or out.resolve() in src.resolve().parents:
-        raise ValueError("Choose an output folder that is separate from the photo folder.")
-    files = sorted(p for p in src.rglob("*") if p.is_file() and p.suffix.lower() in (IMG_EXT | VID_EXT if videos else IMG_EXT))
-    if not files:
+    for src in srcs:
+        if out.resolve() == src.resolve() or src.resolve() in out.resolve().parents or out.resolve() in src.resolve().parents:
+            raise ValueError("Choose an output folder that is separate from the photo folder.")
+    exts = IMG_EXT | VID_EXT if videos else IMG_EXT
+    seen, items = set(), []
+    for s in srcs:
+        for p in sorted(p for p in s.rglob("*") if p.is_file() and p.suffix.lower() in exts):
+            key = str(p.resolve()).lower()
+            if key in seen:  # the same photo reached through two overlapping folders
+                continue
+            seen.add(key)
+            rel = str(p.relative_to(s))
+            items.append((p, f"{s.name}/{rel}" if len(srcs) > 1 else rel))
+    if not items:
         raise ValueError("No photos found in that folder." if not videos else "No photos or videos found in that folder.")
-    return slug, src, out, files
+    return slug, srcs, out, items
 
 
-def start_sort(store, engine, name, src, out_root, videos=False):
+def file_path(meta, rel, path=None):
+    """Original file for a saved record (older records only have src + rel)."""
+    return Path(path) if path else Path(meta["src"]) / rel
+
+
+def start_sort(store, engine, name, srcs, out_root, videos=False):
     if JOB["running"]:
         raise RuntimeError("A sort is already running.")
-    slug, src, out, files = prepare(name, src, out_root, videos)
+    slug, srcs, out, items = prepare(name, srcs, out_root, videos)
     gallery = store.gallery()
     if not gallery:
         raise ValueError("Add at least one child with a face photo first.")
-    JOB.update(running=True, mode="sort", total=len(files), done=0, current="", error=None, slug=slug)
-    t = threading.Thread(target=_run, args=(store, engine, gallery, slug, name, src, out, files), daemon=True)
+    JOB.update(running=True, mode="sort", total=len(items), done=0, current="", error=None, slug=slug)
+    t = threading.Thread(target=_run, args=(store, engine, gallery, slug, name, srcs, out, items), daemon=True)
     t.start()
     return slug
 
 
-def _run(store, engine, gallery, slug, name, src, out, files):
+def _run(store, engine, gallery, slug, name, srcs, out, items_in):
     try:
         cfg = store.settings
         thumbs = DATA / "thumbs" / slug
         shutil.rmtree(thumbs, ignore_errors=True)
         items, counts = [], {"sorted": 0, "review": 0, "noface": 0, "nomatch": 0, "error": 0}
         fam_files = {}
-        for i, p in enumerate(files):
+        for i, (p, rel) in enumerate(items_in):
             JOB.update(done=i, current=p.name)
-            rel = str(p.relative_to(src))
             try:
                 res, best = analyze(p, p.suffix.lower() in VID_EXT, engine, gallery, cfg)
             except Exception as e:  # one bad file must not stop the run
                 res, best = {"status": "error", "error": str(e)}, None
-            item = {"id": i, "rel": rel, "video": p.suffix.lower() in VID_EXT, "resolved": False, **res}
+            item = {"id": i, "rel": rel, "path": str(p), "video": p.suffix.lower() in VID_EXT, "resolved": False, **res}
             st = res["status"]
             counts[st] += 1
             for fam in res.get("families", []):
@@ -162,8 +186,8 @@ def _run(store, engine, gallery, slug, name, src, out, files):
             elif st in ("noface", "nomatch"):
                 copy_unique(p, out / "_Unsorted" / ("No face" if st == "noface" else "No match"))
             items.append(item)
-        JOB.update(done=len(files), current="")
-        ev = {"slug": slug, "name": name, "src": str(src), "out": str(out), "counts": counts,
+        JOB.update(done=len(items_in), current="")
+        ev = {"slug": slug, "name": name, "src": str(srcs[0]), "srcs": [str(s) for s in srcs], "out": str(out), "counts": counts,
               "created": datetime.now().isoformat(timespec="seconds"), "items": items}
         store.save_event(ev)
         write_share_csv(store, ev)
@@ -208,7 +232,7 @@ def resolve_review(store, slug, item_id, families):
     item = next((i for i in ev["items"] if i["id"] == item_id), None)
     if item is None:
         raise ValueError("Unknown item")
-    src = Path(ev["src"]) / item["rel"]
+    src = file_path(ev, item["rel"], item.get("path"))
     out = Path(ev["out"])
     known = {c["family"] for c in store.children}
     for fam in families:

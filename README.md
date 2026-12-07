@@ -43,7 +43,7 @@ On the GitHub page choose **Code -> Download ZIP**, unzip, and double-click `sta
 
 ## Use
 1. **Children** - add each child (with their parents' consent): name (this is also the folder name), parent email, 2-3 clear face photos. Only face data (numbers) and a small face thumbnail are kept, never the reference photo.
-2. **Sort an event** - pick the folder of photos/videos and an output folder. Tip: use a folder inside *Google Drive for desktop* and the family folders sync to Drive.
+2. **Sort an event** - pick the folder(s) of photos/videos and an output folder. Click **+ Add another folder** to include several folders in one run (the same works in *Group by face*); a photo reachable through two folders is counted once, and your last-used folders are remembered. Tip: use a folder inside *Google Drive for desktop* and the family folders sync to Drive.
 3. **Review** - photos the AI was unsure about. Tick the right families (or skip).
 4. **Share** - in Google Drive, share each family folder with that family's email only. **Never share `_Review` or `_Unsorted`.**
 

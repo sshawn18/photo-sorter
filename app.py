@@ -12,7 +12,7 @@ from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 
 from flask import Response
 
-from sorter import cluster, cms, dupes, files, gdrive, job
+from sorter import cluster, cms, drive_run, dupes, files, gdrive, job
 from sorter.faces import FaceEngine, crop_face, read_image
 from sorter.store import DATA, Store
 
@@ -93,7 +93,7 @@ def state():
     kids = [{**c, "crops": store.face_files(c["id"])} for c in store.children]
     pub = {k: v for k, v in store.settings.items() if k not in ("cms_token", "gd_client_secret")}
     link = {"cms": {"connected": cms.configured(store), "url": store.settings.get("cms_url", ""), "paired": sorted(paired_origins())},
-            "drive": {"configured": gdrive.configured(store), "connected": gdrive.connected(store)}}
+            "drive": {"configured": gdrive.configured(store), "connected": gdrive.connected(store), "root": store.settings.get("gd_root_name", "")}}
     return jsonify(children=kids, settings=pub, link=link, events=store.list_events(),
                    families=sorted({c["family"] for c in store.children if c.get("role") != "staff"}), job=job.JOB, platform=sys.platform)
 
@@ -537,6 +537,51 @@ def publish(slug):
     except (gdrive.DriveError, cms.CmsError) as e:
         return err(str(e))
     return jsonify(ok=True, rows=rows, drive_folder_found=bool(root))
+
+
+@app.post("/api/drive/setup")
+def drive_setup():
+    """Where the daily photo folders live in Drive: paste the folder's link (or its exact name)."""
+    import re
+    raw = ((request.get_json(force=True, silent=True) or {}).get("root") or "").strip()
+    if not raw:
+        return err("Paste the link of the Drive folder that holds the daily photo folders.")
+    m = re.search(r"folders/([A-Za-z0-9_-]{10,})", raw) or re.search(r"[?&]id=([A-Za-z0-9_-]{10,})", raw)
+    try:
+        fid = m.group(1) if m else (raw if re.fullmatch(r"[A-Za-z0-9_-]{25,}", raw) else gdrive.find_folder(store, raw))
+        if not fid:
+            return err("No folder with that name was found in Drive. Paste the folder's link instead.")
+        f = gdrive.get_file(store, fid)
+    except gdrive.DriveError as e:
+        return err(str(e))
+    if f.get("mimeType") != gdrive.FOLDER:
+        return err("That is not a folder.")
+    store.settings["gd_root_id"], store.settings["gd_root_name"] = f["id"], f["name"]
+    store.save_settings()
+    return jsonify(ok=True, name=f["name"])
+
+
+@app.post("/api/run")
+def run_day():
+    """The one-button run (see sorter/drive_run.py). The CMS page sends the day's bookings; progress is on /api/job."""
+    try:
+        drive_run.start(store, engine, request.get_json(force=True, silent=True) or {})
+    except (ValueError, RuntimeError) as e:
+        return err(str(e))
+    return jsonify(ok=True)
+
+
+@app.post("/api/run/cancel")
+def run_cancel():
+    job.JOB["cancel"] = True
+    return jsonify(ok=True)
+
+
+@app.get("/api/run/thumb/<date>/<fid>.jpg")
+def run_thumb(date, fid):
+    if not drive_run.DATE_RE.match(date) or not drive_run.ID_RE.match(fid):
+        abort(404)
+    return send_from_directory((drive_run.RUNS / date / "thumbs").resolve(), f"{fid}.jpg")
 
 
 @app.post("/api/wipe")

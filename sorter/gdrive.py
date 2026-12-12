@@ -85,18 +85,77 @@ def _access(store):
     return t["access_token"]
 
 
-def _api(store, path, params=None, method="GET", body=None):
+def _open(store, path, params=None, method="GET", body=None, timeout=60):
+    """One Drive request with a few retries for rate limits / hiccups. Returns the raw bytes."""
     url = API + path + ("?" + urllib.parse.urlencode(params) if params else "")
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(url, data=data, method=method, headers={
-        "Authorization": "Bearer " + _access(store), "Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            return json.loads(r.read().decode() or "{}")
-    except urllib.error.HTTPError as e:
-        raise DriveError(f"Google Drive answered with an error ({e.code}).")
-    except OSError as e:
-        raise DriveError(f"Could not reach Google Drive: {e}")
+    last = None
+    for attempt in range(4):
+        req = urllib.request.Request(url, data=data, method=method, headers={
+            "Authorization": "Bearer " + _access(store), "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            last = DriveError(f"Google Drive answered with an error ({e.code}).")
+            if e.code not in (429, 500, 502, 503, 504):
+                raise last
+        except OSError as e:
+            last = DriveError(f"Could not reach Google Drive: {e}")
+        time.sleep(1.5 * (attempt + 1))
+    raise last
+
+
+def _api(store, path, params=None, method="GET", body=None):
+    return json.loads(_open(store, path, params, method, body).decode() or "{}")
+
+
+ALL = {"supportsAllDrives": "true", "includeItemsFromAllDrives": "true"}
+FOLDER = "application/vnd.google-apps.folder"
+
+
+def _q(s):
+    return s.replace("\\", "\\\\").replace("'", "\\'")
+
+
+def list_children(store, parent, kind="any", limit=1000):
+    """Direct children of a folder: kind 'folder' | 'image' | 'any'. Pages through the results."""
+    q = f"'{parent}' in parents and trashed = false"
+    if kind == "folder":
+        q += f" and mimeType = '{FOLDER}'"
+    elif kind == "image":
+        q += " and mimeType contains 'image/'"
+    out, token = [], None
+    while len(out) < limit:
+        p = {"q": q, "fields": "nextPageToken,files(id,name,mimeType,modifiedTime,size)", "pageSize": 200,
+             "orderBy": "name", **ALL}
+        if token:
+            p["pageToken"] = token
+        r = _api(store, "/files", p)
+        out += r.get("files", [])
+        token = r.get("nextPageToken")
+        if not token:
+            break
+    return out[:limit]
+
+
+def get_file(store, fid):
+    return _api(store, f"/files/{fid}", {"fields": "id,name,mimeType,webViewLink", "supportsAllDrives": "true"})
+
+
+def download(store, fid):
+    return _open(store, f"/files/{fid}", {"alt": "media", "supportsAllDrives": "true"}, timeout=120)
+
+
+def create_folder(store, name, parent):
+    r = _api(store, "/files", {"supportsAllDrives": "true", "fields": "id"}, "POST",
+             {"name": name, "mimeType": FOLDER, "parents": [parent]})
+    return r["id"]
+
+
+def copy_file(store, fid, parent):
+    r = _api(store, f"/files/{fid}/copy", {"supportsAllDrives": "true", "fields": "id"}, "POST", {"parents": [parent]})
+    return r["id"]
 
 
 def find_folder(store, name, parent=None):

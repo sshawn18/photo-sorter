@@ -70,7 +70,7 @@ class Store:
         for c in self.children:
             p = DATA / "emb" / f"{c['id']}.npy"
             if p.exists():
-                out.append({"id": c["id"], "name": c["name"], "family": c["family"], "role": c.get("role", "child"), "embs": np.load(p)})
+                out.append({"id": c["id"], "name": c["name"], "family": c["family"], "role": c.get("role", "child"), "cms": c.get("cms"), "embs": np.load(p)})
         return out
 
     def delete_child(self, cid):

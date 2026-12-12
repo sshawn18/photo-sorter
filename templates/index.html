@@ -64,6 +64,8 @@ button.d{color:var(--bad);border-color:var(--bad);background:#fff;padding:4px 10
 <div id="lb" class="hide"><button id="lbX">✕</button><button id="lbP">‹</button><img id="lbI"><button id="lbN">›</button><div id="lbC"></div></div>
 
 <section id="tab-kids">
+ <div class="card" id="cmsImpCard"><h2 data-t="cmsImp"></h2><p class="mut" data-t="cmsImpHelp"></p>
+  <div class="row"><div><input type="date" id="cmsDate"></div><div><button class="p" id="cmsImpBtn" data-t="cmsImpBtn"></button></div></div><p class="mut" id="cmsImpOut"></p></div>
  <div class="card"><h2 data-t="addKid"></h2>
   <form id="kidForm">
    <div class="row"><div><label data-t="childName"></label><input type="text" name="name" required data-ph="phName"></div>
@@ -117,9 +119,12 @@ button.d{color:var(--bad);border-color:var(--bad);background:#fff;padding:4px 10
  <div class="fm"><div id="fList" class="fl"></div><div id="fGrid" class="fgrid"></div></div></div></section>
 
 <section id="tab-share" class="hide"><div class="card"><h2 data-t="shareTitle"></h2>
- <p class="mut" data-t="shareHelp"></p><select id="evSel2"></select><div id="shareTable"></div></div></section>
+ <p class="mut" data-t="shareHelp"></p><select id="evSel2"></select><div id="shareTable"></div>
+ <div style="margin-top:16px"><p class="mut" data-t="pubHelp"></p><button class="p" id="pubBtn" data-t="pubBtn"></button><div id="pubOut"></div></div></div></section>
 
 <section id="tab-set" class="hide">
+ <div class="card"><h2 data-t="cmsT"></h2><p class="mut" data-t="cmsHelp"></p><div id="cmsBox"></div></div>
+ <div class="card"><h2 data-t="gdT"></h2><p class="mut" data-t="gdHelp"></p><div id="gdBox"></div></div>
  <div class="card"><h2 data-t="strict"></h2><p class="mut" data-t="strictHelp"></p>
   <div class="row"><div><label data-t="clT"></label><input type="number" id="sCl" step="0.01" min="0.25" max="0.8"></div><div><label data-t="autoT"></label><input type="number" id="sAuto" step="0.01" min="0.3" max="0.9"></div>
   <div><label data-t="revT"></label><input type="number" id="sRev" step="0.01" min="0.1" max="0.8"></div>
@@ -147,7 +152,7 @@ refPhoto:"Face photo(s) of the child",refHelp:"Clear, front-facing, good light. 
 add:"Add child",enrolled:"Enrolled children",none:"No children yet.",addPhoto:"Add photo",remove:"Remove",faceData:"face samples",
 newEvent:"Sort a new event",eventName:"Event name (becomes the folder name)",srcFolder:"Folder(s) with the photos and videos (you can add several)",outFolder:"Where to put the sorted folders",
 outHelpMac:"Tip: choose a folder inside Google Drive for desktop (in Finder: Google Drive → My Drive) and the family folders sync to Drive automatically. Your original files are never changed.",outHelp:"Tip: choose a folder inside Google Drive for desktop (G:\\My Drive\\…) and the family folders sync to Drive automatically. Your original files are never changed.",
-browse:"Browse…",sortNow:"Sort now",working:"Working…",done:"Done",sorted:"Sorted",needReview:"Need review",noFace:"No face found",noMatch:"No known child",staffTxt:"Staff",staffOnly:"Staff only",isStaff:"Staff member (ignored for families)",staffHelp:"Tick for staff: their faces never send a photo to a family, and they get their own folder under _Staff.",staffGroupsT:"Make a folder for each staff member (_Staff) and ignore staff faces when sorting families",errors:"Unreadable",
+browse:"Browse…",sortNow:"Sort now",working:"Working…",done:"Done",sorted:"Sorted",needReview:"Need review",noFace:"No face found",noMatch:"No known child",cmsImp:"Today's guests from the CMS",cmsImpHelp:"Brings in the families staying around this date, with each person's face from the CMS. No typing, and no face photos to upload.",cmsImpBtn:"Import guests",cmsNeed:"Connect the CMS first (Settings & privacy).",cmsT:"CMS connection",cmsHelp:"Make a key in the CMS (AI agents screen, tick \"Photo Sorter\") and paste it here once. Photo Sorter keeps it on this PC.",cmsUrl:"CMS address",cmsKey:"Key",cmsConn:"Connect",cmsDisc:"Disconnect",cmsOn:"Connected to",gdT:"Google Drive",gdHelp:"Put the output folder inside Google Drive for desktop. Sign in once so Photo Sorter can make the share links. Needs your own Google client ID and secret (see the README).",gdId:"Google client ID",gdSec:"Google client secret",gdConn:"Sign in to Google",gdOn:"Google Drive is connected.",pubBtn:"Send links to the CMS",pubHelp:"Finds each family's folder in Google Drive, turns on its share link and writes it on the stay in the CMS.",pubNoStay:"not in today's CMS guest list",pubNoDrive:"not in Drive yet (wait for Drive to finish syncing, then try again)",pubLinked:"Link sent",pubRefused:"CMS refused",staffTxt:"Staff",staffOnly:"Staff only",isStaff:"Staff member (ignored for families)",staffHelp:"Tick for staff: their faces never send a photo to a family, and they get their own folder under _Staff.",staffGroupsT:"Make a folder for each staff member (_Staff) and ignore staff faces when sorting families",errors:"Unreadable",
 openOut:"Open output folder",goReview:"Go to review",
 reviewTitle:"Review uncertain photos",reviewHelp:"The AI wasn't sure about these. Tick the families who should get each photo (suggestions are pre-ticked), or leave all unticked to skip it.",
 nothing:"Nothing to review 🎉",confirm:"Send to ticked",skip:"Skip",suggest:"match",video:"video",
@@ -178,7 +183,7 @@ refPhoto:"お子様の顔写真",refHelp:"正面で明るく写った写真を�
 add:"追加",enrolled:"登録済み",none:"まだ登録がありません。",addPhoto:"写真を追加",remove:"削除",faceData:"件の顔データ",
 newEvent:"新しいイベントを仕分け",eventName:"イベント名（フォルダ名になります）",srcFolder:"写真・動画のフォルダ（複数追加できます）",outFolder:"仕分け後の保存先",
 outHelpMac:"ヒント：Google Drive for desktop 内のフォルダ（Finderの Google Drive → マイドライブ）を選ぶと、家族別フォルダが自動でDriveに同期されます。元のファイルは変更されません。",outHelp:"ヒント：Google Drive for desktop 内のフォルダ（G:\\My Drive\\…）を選ぶと、家族別フォルダが自動でDriveに同期されます。元のファイルは変更されません。",
-browse:"参照…",sortNow:"仕分け開始",working:"処理中…",done:"完了",sorted:"仕分け済み",needReview:"要確認",staffTxt:"スタッフ",staffOnly:"スタッフのみ",isStaff:"スタッフ（家族の仕分けでは無視）",staffHelp:"スタッフにチェックすると、その顔では写真が家族に振り分けられず、_Staff フォルダに個別のフォルダが作られます。",staffGroupsT:"スタッフごとのフォルダ（_Staff）を作り、家族の仕分けではスタッフの顔を無視する",noFace:"顔なし",noMatch:"該当者なし",errors:"読み込み不可",
+browse:"参照…",sortNow:"仕分け開始",working:"処理中…",done:"完了",sorted:"仕分け済み",needReview:"要確認",cmsImp:"今日のご宿泊者をCMSから取り込む",cmsImpHelp:"この日付前後に滞在するご家族と、CMSにある各人の顔写真を取り込みます。入力も写真のアップロードも不要です。",cmsImpBtn:"取り込む",cmsNeed:"先にCMSと接続してください（設定とプライバシー）。",cmsT:"CMSとの接続",cmsHelp:"CMS（AI連携画面）で「Photo Sorter」にチェックを入れて鍵を作成し、ここに一度だけ貼り付けます。鍵はこのPCにだけ保存されます。",cmsUrl:"CMSのアドレス",cmsKey:"鍵",cmsConn:"接続",cmsDisc:"接続を解除",cmsOn:"接続中：",gdT:"Googleドライブ",gdHelp:"出力フォルダをGoogleドライブ（パソコン版）の中に置きます。共有リンクを作るため、一度だけサインインします。ご自身のGoogleクライアントIDとシークレットが必要です（READMEをご覧ください）。",gdId:"GoogleクライアントID",gdSec:"Googleクライアントシークレット",gdConn:"Googleにサインイン",gdOn:"Googleドライブと接続済みです。",pubBtn:"リンクをCMSに送る",pubHelp:"各ご家族のフォルダをドライブで探し、共有リンクを有効にして、CMSのご滞在に書き込みます。",pubNoStay:"今日のCMS宿泊者リストにありません",pubNoDrive:"まだドライブにありません（同期の完了後にもう一度）",pubLinked:"送信しました",pubRefused:"CMSが拒否しました",staffTxt:"スタッフ",staffOnly:"スタッフのみ",isStaff:"スタッフ（家族の仕分けでは無視）",staffHelp:"スタッフにチェックすると、その顔では写真が家族に振り分けられず、_Staff フォルダに個別のフォルダが作られます。",staffGroupsT:"スタッフごとのフォルダ（_Staff）を作り、家族の仕分けではスタッフの顔を無視する",noFace:"顔なし",noMatch:"該当者なし",errors:"読み込み不可",
 openOut:"保存先を開く",goReview:"確認へ",
 reviewTitle:"確認が必要な写真",reviewHelp:"AIが確信を持てなかった写真です。送る家族にチェックを入れてください（候補はあらかじめチェック済み）。何もチェックしなければスキップします。",
 nothing:"確認するものはありません 🎉",confirm:"チェックした家族へ送る",skip:"スキップ",suggest:"一致度",video:"動画",
@@ -207,7 +212,7 @@ function intro(){const e=$('#tabIntro');if(e)e.textContent=t('intro_'+tab)}
 function show(n){tab=n;intro();$$('main>section').forEach(s=>s.classList.toggle('hide',s.id!=='tab-'+n));$$('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===n));
  if(n==='group')loadPending();if(n==='files')loadFolders();if(n==='review')loadReview();if(n==='share')loadShare()}
 async function load(){S=await api('/api/state');lang=S.settings.lang;i18n();
- $('#sStaff').checked=S.settings.staff_groups!==false;$('#sAuto').value=S.settings.auto;$('#sRev').value=S.settings.review;$('#sMar').value=S.settings.margin;$('#sCl').value=S.settings.cluster;renderKids();fillEvents();show(tab);
+ $('#sStaff').checked=S.settings.staff_groups!==false;$('#sAuto').value=S.settings.auto;$('#sRev').value=S.settings.review;$('#sMar').value=S.settings.margin;$('#sCl').value=S.settings.cluster;renderKids();renderLinks();fillEvents();show(tab);
  if(S.job.running)startPoll(S.job.mode==='cluster')}
 function renderKids(){$('#kidCount').textContent=S.children.length;
  $('#kids').innerHTML=S.children.length?S.children.map(c=>`<div class="kid"><b>${esc(c.name)}${c.role==='staff'?` <span class="tag">${t('staffTxt')}</span>`:''}</b><small>${esc(c.email||'—')}</small>
@@ -224,6 +229,19 @@ document.addEventListener('click',async e=>{const d=e.target.closest('[data-del]
 document.addEventListener('change',async e=>{const a=e.target.dataset.addphoto;if(a){const f=new FormData();f.append('id',a);[...e.target.files].forEach(x=>f.append('photos',x));
  try{await api('/api/children',{method:'POST',body:f});say(t('added'));load()}catch(x){say(x.message,1)}}});
 $$('nav button').forEach(b=>b.onclick=()=>show(b.dataset.tab));
+function renderLinks(){const L=S.link||{cms:{},drive:{}};
+ $('#cmsBox').innerHTML=L.cms.connected?`<p>${t('cmsOn')} <b>${esc(L.cms.url)}</b></p><button class="s" id="cmsDisc">${t('cmsDisc')}</button>`:`<div class="row"><div><label>${t('cmsUrl')}</label><input type="text" id="cmsUrlIn" placeholder="https://cms.magma-resort.com"></div><div><label>${t('cmsKey')}</label><input type="password" id="cmsKeyIn" placeholder="mcms_…"></div></div><p><button class="p" id="cmsConn">${t('cmsConn')}</button></p>`;
+ $('#gdBox').innerHTML=L.drive.connected?`<p>${t('gdOn')}</p><button class="s" id="gdDisc">${t('cmsDisc')}</button>`:`<div class="row"><div><label>${t('gdId')}</label><input type="text" id="gdIdIn"></div><div><label>${t('gdSec')}</label><input type="password" id="gdSecIn"></div></div><p><button class="p" id="gdConn">${t('gdConn')}</button></p>`;
+ const imp=$('#cmsImpBtn');if(imp){imp.disabled=!L.cms.connected;$('#cmsImpOut').textContent=L.cms.connected?'':t('cmsNeed')}if(!$('#cmsDate').value)$('#cmsDate').value=new Date().toLocaleDateString('sv')}
+document.addEventListener('click',async e=>{const id=e.target.id;
+ try{
+  if(id==='cmsConn'){const r=await post('/api/cms/connect',{url:$('#cmsUrlIn').value,token:$('#cmsKeyIn').value});say(t('saved'));await load()}
+  else if(id==='cmsDisc'){await post('/api/cms/disconnect',{});await load()}
+  else if(id==='gdConn'){const r=await post('/api/drive/connect',{client_id:$('#gdIdIn')?$('#gdIdIn').value:'',client_secret:$('#gdSecIn')?$('#gdSecIn').value:''});window.open(r.url,'_blank')}
+  else if(id==='gdDisc'){await post('/api/drive/disconnect',{});await load()}
+  else if(id==='cmsImpBtn'){e.target.disabled=true;const r=await post('/api/cms/sync',{date:$('#cmsDate').value});const msg=(lang==='ja'?`ご家族 ${r.families}組・新規 ${r.added}人・登録済み ${r.already}人・CMSに顔写真なし ${r.no_photo}人`:`${r.families} families · ${r.added} new people · ${r.already} already known · ${r.no_photo} without a face photo in the CMS`);await load();$('#cmsImpOut').textContent=msg;e.target.disabled=false}
+  else if(id==='pubBtn'){e.target.disabled=true;const slug=$('#evSel2').value;const r=await post('/api/events/'+encodeURIComponent(slug)+'/publish',{});const lab={linked:t('pubLinked'),no_stay:t('pubNoStay'),not_in_drive:t('pubNoDrive'),cms_refused:t('pubRefused')};$('#pubOut').innerHTML='<table><tr><th>'+t('fam')+'</th><th></th></tr>'+r.rows.map(x=>`<tr><td>${esc(x.family)}</td><td>${x.status==='linked'?'✓ ':''}${esc(lab[x.status]||x.status)}</td></tr>`).join('')+'</table>';e.target.disabled=false}
+ }catch(x){say(x.message,1);if(e.target)e.target.disabled=false}});
 $('#langTog').onclick=async e=>{const b=e.target.closest('[data-lang]');if(!b||b.dataset.lang===lang)return;await post('/api/settings',{lang:b.dataset.lang});await load();if(tab==='review')loadReview();if(tab==='share')loadShare()};
 $('#saveSet').onclick=async()=>{await post('/api/settings',{auto:+$('#sAuto').value,review:+$('#sRev').value,margin:+$('#sMar').value,cluster:+$('#sCl').value,staff_groups:$('#sStaff').checked});say(t('saved'));load()};
 $('#wipe').onclick=async()=>{const v=prompt(t('wipeAsk'));if(v==null)return;try{await post('/api/wipe',{confirm:v});say(t('saved'));load()}catch(x){say(x.message,1)}};

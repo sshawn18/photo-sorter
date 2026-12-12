@@ -80,3 +80,24 @@ Pick the event folder and press *Find faces and group*. Photos of the same child
 
 ## Licences of bundled models
 YuNet face detector (MIT) and SFace recogniser (Apache-2.0), both from OpenCV Zoo - fine for business use and for sharing the tool.
+
+## Connect to the MAGMA CMS and Google Drive (optional, automatic hand-off)
+
+Photos and face data never leave this PC. Only names come in, and Drive links go back.
+
+**1. CMS (once).** In the CMS turn on `SORTER_API_ENABLED=1`, open *AI agents*, tick **Photo Sorter**, create a key.
+In Photo Sorter open *Settings & privacy -> CMS connection*, paste the CMS address and the key.
+Each morning: *Children -> Import guests*. The day's families and everyone who has a face photo in the CMS are
+enrolled automatically (the CMS photos are used to compute face numbers and are not kept).
+
+**2. Google Drive (once).** Install *Google Drive for desktop* and set Photo Sorter's output folder inside it.
+Then, in Google Cloud Console (free): create a project -> *APIs & Services* -> enable **Google Drive API** ->
+*OAuth consent screen* (External; add yourself as a test user, then press **Publish app** so the sign-in does not
+expire after 7 days; the "unverified app" warning is normal for your own use) -> *Credentials* -> *Create OAuth client ID*
+-> type **Desktop app**. Paste the client ID and secret into *Settings & privacy -> Google Drive* and press *Sign in to Google*.
+
+**3. Every event.** Sort as usual. When Drive has finished syncing, open *Share -> Send links to the CMS*.
+Each family's folder is found in Drive, "anyone with the link can view" is turned on, and the link is written on the stay,
+so it shows as "View photos" on the family page. Families not in the CMS list, or not yet synced, are reported, not guessed.
+
+Keys live in `data/` on this PC only. Revoke the CMS key in the CMS, or the Google sign-in in your Google account, at any time.

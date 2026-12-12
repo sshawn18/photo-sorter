@@ -83,6 +83,7 @@ class Store:
     def wipe_all(self):
         """Delete every child, face embedding, thumbnail and event record."""
         self.children = []
+        (DATA / "cms_stays.json").unlink(missing_ok=True)
         for d in ("emb", "faces", "events", "thumbs", "clusters"):
             shutil.rmtree(DATA / d, ignore_errors=True)
             (DATA / d).mkdir(parents=True, exist_ok=True)

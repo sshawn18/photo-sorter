@@ -12,7 +12,7 @@ from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 
 from flask import Response
 
-from sorter import cluster, dupes, files, job
+from sorter import cluster, cms, dupes, files, gdrive, job
 from sorter.faces import FaceEngine, crop_face, read_image
 from sorter.store import DATA, Store
 
@@ -47,7 +47,10 @@ def index():
 @app.get("/api/state")
 def state():
     kids = [{**c, "crops": store.face_files(c["id"])} for c in store.children]
-    return jsonify(children=kids, settings=store.settings, events=store.list_events(),
+    pub = {k: v for k, v in store.settings.items() if k not in ("cms_token", "gd_client_secret")}
+    link = {"cms": {"connected": cms.configured(store), "url": store.settings.get("cms_url", "")},
+            "drive": {"configured": gdrive.configured(store), "connected": gdrive.connected(store)}}
+    return jsonify(children=kids, settings=pub, link=link, events=store.list_events(),
                    families=sorted({c["family"] for c in store.children if c.get("role") != "staff"}), job=job.JOB, platform=sys.platform)
 
 
@@ -348,6 +351,99 @@ def open_folder():
         return err("Not allowed")
     open_path(path)
     return jsonify(ok=True)
+
+
+@app.post("/api/cms/connect")
+def cms_connect():
+    d = request.get_json(force=True)
+    try:
+        n = cms.connect(store, d.get("url"), d.get("token"))
+    except cms.CmsError as e:
+        return err(str(e))
+    return jsonify(ok=True, stays=n)
+
+
+@app.post("/api/cms/disconnect")
+def cms_disconnect():
+    cms.disconnect(store)
+    return jsonify(ok=True)
+
+
+@app.post("/api/cms/sync")
+def cms_sync():
+    if job.JOB["running"]:
+        return err("A sort is running. Try again when it is done.")
+    d = request.get_json(force=True, silent=True) or {}
+    try:
+        return jsonify(ok=True, **cms.sync(store, engine, d.get("date") or None))
+    except cms.CmsError as e:
+        return err(str(e))
+
+
+@app.post("/api/drive/connect")
+def drive_connect():
+    d = request.get_json(force=True)
+    cid, sec = (d.get("client_id") or "").strip(), (d.get("client_secret") or "").strip()
+    if cid and sec:
+        store.settings["gd_client_id"], store.settings["gd_client_secret"] = cid, sec
+        store.save_settings()
+    if not gdrive.configured(store):
+        return err("Paste the Google client ID and client secret first.")
+    return jsonify(ok=True, url=gdrive.auth_url(store, request.host_url + "oauth/google", "ps"))
+
+
+@app.get("/oauth/google")
+def oauth_google():
+    code = request.args.get("code", "")
+    try:
+        if request.args.get("state") != "ps" or not code:
+            raise gdrive.DriveError("Sign-in was cancelled.")
+        gdrive.exchange(store, code, request.host_url + "oauth/google")
+        msg = "Google Drive is connected. You can close this tab and go back to Photo Sorter."
+    except gdrive.DriveError as e:
+        msg = str(e)
+    from markupsafe import escape
+    return f"<!doctype html><meta charset=utf-8><body style='font-family:sans-serif;padding:40px'><h2>Photo Sorter</h2><p>{escape(msg)}</p>"
+
+
+@app.post("/api/drive/disconnect")
+def drive_disconnect():
+    gdrive.disconnect(store)
+    return jsonify(ok=True)
+
+
+@app.post("/api/events/<slug>/publish")
+def publish(slug):
+    """Find each family's folder in Google Drive, turn on its share link, and write the link onto the stay in the CMS."""
+    ev = store.load_event(slug)
+    if not ev:
+        return err("Unknown event", 404)
+    if not cms.configured(store) or not gdrive.connected(store):
+        return err("Connect the CMS and Google Drive first (Settings).")
+    rows, push = [], []
+    try:
+        root = gdrive.find_folder(store, Path(ev["out"]).name)
+        for r in job.share_rows(store, ev):
+            fam = r["family"]
+            stay = cms.stay_for(store, fam)
+            if not stay:
+                rows.append({"family": fam, "status": "no_stay"})
+                continue
+            fid = gdrive.find_folder(store, job.safe_name(fam), root) if root else None
+            if not fid:
+                rows.append({"family": fam, "status": "not_in_drive"})
+                continue
+            link = gdrive.share_link(store, fid)
+            push.append({"visit_id": stay["visit_id"], "url": link})
+            rows.append({"family": fam, "status": "linked", "link": link, "visit_id": stay["visit_id"]})
+        if push:
+            res = {x["visit_id"]: x for x in cms.push_links(store, push)}
+            for r in rows:
+                if r["status"] == "linked" and not res.get(r["visit_id"], {}).get("ok"):
+                    r["status"] = "cms_refused"
+    except (gdrive.DriveError, cms.CmsError) as e:
+        return err(str(e))
+    return jsonify(ok=True, rows=rows, drive_folder_found=bool(root))
 
 
 @app.post("/api/wipe")

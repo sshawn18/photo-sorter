@@ -70,6 +70,8 @@ button.d{color:var(--bad);border-color:var(--bad);background:#fff;padding:4px 10
    <div><label data-t="email"></label><input type="email" name="email"></div></div>
    <label data-t="refPhoto"></label><input type="file" name="photos" accept="image/*" multiple required>
    <p class="mut" style="font-size:13px" data-t="refHelp"></p>
+   <label style="display:flex;gap:8px;align-items:center;margin:10px 0 2px"><input type="checkbox" name="role" value="staff" style="width:auto"><span data-t="isStaff"></span></label>
+   <p class="mut" style="font-size:13px;margin-top:0" data-t="staffHelp"></p>
    <button class="p" data-t="add"></button>
   </form></div>
  <div class="card"><h2><span data-t="enrolled"></span> (<span id="kidCount">0</span>)</h2><div class="kids" id="kids"></div></div>
@@ -122,6 +124,7 @@ button.d{color:var(--bad);border-color:var(--bad);background:#fff;padding:4px 10
   <div class="row"><div><label data-t="clT"></label><input type="number" id="sCl" step="0.01" min="0.25" max="0.8"></div><div><label data-t="autoT"></label><input type="number" id="sAuto" step="0.01" min="0.3" max="0.9"></div>
   <div><label data-t="revT"></label><input type="number" id="sRev" step="0.01" min="0.1" max="0.8"></div>
   <div><label data-t="marT"></label><input type="number" id="sMar" step="0.01" min="0" max="0.3"></div></div>
+  <label style="display:flex;gap:8px;align-items:center;margin:12px 0"><input type="checkbox" id="sStaff" style="width:auto"><span data-t="staffGroupsT"></span></label>
   <p><button class="p" id="saveSet" data-t="save"></button></p></div>
  <div class="card"><h2 data-t="privTitle"></h2><p data-t="privBody"></p>
   <button class="d" id="wipe" data-t="wipe"></button></div>
@@ -144,7 +147,7 @@ refPhoto:"Face photo(s) of the child",refHelp:"Clear, front-facing, good light. 
 add:"Add child",enrolled:"Enrolled children",none:"No children yet.",addPhoto:"Add photo",remove:"Remove",faceData:"face samples",
 newEvent:"Sort a new event",eventName:"Event name (becomes the folder name)",srcFolder:"Folder(s) with the photos and videos (you can add several)",outFolder:"Where to put the sorted folders",
 outHelpMac:"Tip: choose a folder inside Google Drive for desktop (in Finder: Google Drive → My Drive) and the family folders sync to Drive automatically. Your original files are never changed.",outHelp:"Tip: choose a folder inside Google Drive for desktop (G:\\My Drive\\…) and the family folders sync to Drive automatically. Your original files are never changed.",
-browse:"Browse…",sortNow:"Sort now",working:"Working…",done:"Done",sorted:"Sorted",needReview:"Need review",noFace:"No face found",noMatch:"No known child",errors:"Unreadable",
+browse:"Browse…",sortNow:"Sort now",working:"Working…",done:"Done",sorted:"Sorted",needReview:"Need review",noFace:"No face found",noMatch:"No known child",staffTxt:"Staff",staffOnly:"Staff only",isStaff:"Staff member (ignored for families)",staffHelp:"Tick for staff: their faces never send a photo to a family, and they get their own folder under _Staff.",staffGroupsT:"Make a folder for each staff member (_Staff) and ignore staff faces when sorting families",errors:"Unreadable",
 openOut:"Open output folder",goReview:"Go to review",
 reviewTitle:"Review uncertain photos",reviewHelp:"The AI wasn't sure about these. Tick the families who should get each photo (suggestions are pre-ticked), or leave all unticked to skip it.",
 nothing:"Nothing to review 🎉",confirm:"Send to ticked",skip:"Skip",suggest:"match",video:"video",
@@ -175,7 +178,7 @@ refPhoto:"お子様の顔写真",refHelp:"正面で明るく写った写真を�
 add:"追加",enrolled:"登録済み",none:"まだ登録がありません。",addPhoto:"写真を追加",remove:"削除",faceData:"件の顔データ",
 newEvent:"新しいイベントを仕分け",eventName:"イベント名（フォルダ名になります）",srcFolder:"写真・動画のフォルダ（複数追加できます）",outFolder:"仕分け後の保存先",
 outHelpMac:"ヒント：Google Drive for desktop 内のフォルダ（Finderの Google Drive → マイドライブ）を選ぶと、家族別フォルダが自動でDriveに同期されます。元のファイルは変更されません。",outHelp:"ヒント：Google Drive for desktop 内のフォルダ（G:\\My Drive\\…）を選ぶと、家族別フォルダが自動でDriveに同期されます。元のファイルは変更されません。",
-browse:"参照…",sortNow:"仕分け開始",working:"処理中…",done:"完了",sorted:"仕分け済み",needReview:"要確認",noFace:"顔なし",noMatch:"該当者なし",errors:"読み込み不可",
+browse:"参照…",sortNow:"仕分け開始",working:"処理中…",done:"完了",sorted:"仕分け済み",needReview:"要確認",staffTxt:"スタッフ",staffOnly:"スタッフのみ",isStaff:"スタッフ（家族の仕分けでは無視）",staffHelp:"スタッフにチェックすると、その顔では写真が家族に振り分けられず、_Staff フォルダに個別のフォルダが作られます。",staffGroupsT:"スタッフごとのフォルダ（_Staff）を作り、家族の仕分けではスタッフの顔を無視する",noFace:"顔なし",noMatch:"該当者なし",errors:"読み込み不可",
 openOut:"保存先を開く",goReview:"確認へ",
 reviewTitle:"確認が必要な写真",reviewHelp:"AIが確信を持てなかった写真です。送る家族にチェックを入れてください（候補はあらかじめチェック済み）。何もチェックしなければスキップします。",
 nothing:"確認するものはありません 🎉",confirm:"チェックした家族へ送る",skip:"スキップ",suggest:"一致度",video:"動画",
@@ -204,10 +207,10 @@ function intro(){const e=$('#tabIntro');if(e)e.textContent=t('intro_'+tab)}
 function show(n){tab=n;intro();$$('main>section').forEach(s=>s.classList.toggle('hide',s.id!=='tab-'+n));$$('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===n));
  if(n==='group')loadPending();if(n==='files')loadFolders();if(n==='review')loadReview();if(n==='share')loadShare()}
 async function load(){S=await api('/api/state');lang=S.settings.lang;i18n();
- $('#sAuto').value=S.settings.auto;$('#sRev').value=S.settings.review;$('#sMar').value=S.settings.margin;$('#sCl').value=S.settings.cluster;renderKids();fillEvents();show(tab);
+ $('#sStaff').checked=S.settings.staff_groups!==false;$('#sAuto').value=S.settings.auto;$('#sRev').value=S.settings.review;$('#sMar').value=S.settings.margin;$('#sCl').value=S.settings.cluster;renderKids();fillEvents();show(tab);
  if(S.job.running)startPoll(S.job.mode==='cluster')}
 function renderKids(){$('#kidCount').textContent=S.children.length;
- $('#kids').innerHTML=S.children.length?S.children.map(c=>`<div class="kid"><b>${esc(c.name)}</b><small>${esc(c.email||'—')}</small>
+ $('#kids').innerHTML=S.children.length?S.children.map(c=>`<div class="kid"><b>${esc(c.name)}${c.role==='staff'?` <span class="tag">${t('staffTxt')}</span>`:''}</b><small>${esc(c.email||'—')}</small>
  <div class="crops">${c.crops.map(f=>`<img src="/faces/${f}">`).join('')}</div><small>${c.faces} ${t('faceData')}</small>
  <div style="display:flex;gap:6px"><label class="s" style="margin:0;display:inline-block;padding:4px 10px;border:1px solid var(--acc);border-radius:6px;cursor:pointer;color:var(--acc)">${t('addPhoto')}<input type="file" accept="image/*" multiple hidden data-addphoto="${c.id}"></label>
  <button class="s" style="padding:4px 10px" data-ren="${esc(c.family)}">${t('rename')}</button><button class="d" data-del="${c.id}">${t('remove')}</button></div></div>`).join(''):`<span class="mut">${t('none')}</span>`}
@@ -222,7 +225,7 @@ document.addEventListener('change',async e=>{const a=e.target.dataset.addphoto;i
  try{await api('/api/children',{method:'POST',body:f});say(t('added'));load()}catch(x){say(x.message,1)}}});
 $$('nav button').forEach(b=>b.onclick=()=>show(b.dataset.tab));
 $('#langTog').onclick=async e=>{const b=e.target.closest('[data-lang]');if(!b||b.dataset.lang===lang)return;await post('/api/settings',{lang:b.dataset.lang});await load();if(tab==='review')loadReview();if(tab==='share')loadShare()};
-$('#saveSet').onclick=async()=>{await post('/api/settings',{auto:+$('#sAuto').value,review:+$('#sRev').value,margin:+$('#sMar').value,cluster:+$('#sCl').value});say(t('saved'));load()};
+$('#saveSet').onclick=async()=>{await post('/api/settings',{auto:+$('#sAuto').value,review:+$('#sRev').value,margin:+$('#sMar').value,cluster:+$('#sCl').value,staff_groups:$('#sStaff').checked});say(t('saved'));load()};
 $('#wipe').onclick=async()=>{const v=prompt(t('wipeAsk'));if(v==null)return;try{await post('/api/wipe',{confirm:v});say(t('saved'));load()}catch(x){say(x.message,1)}};
 $('#goSort').onclick=async()=>{saveLast('sSrcs','sort','out');try{await post('/api/sort',{name:$('#evName').value,srcs:srcsOf('sSrcs'),out:$('#out').value,videos:$('#sVid').checked,skip_dupes:$('#sDup').value});startPoll()}catch(x){say(x.message,1)}};
 function startPoll(g){const b=g?'#gProg':'#prog';$(b).classList.remove('hide');$('#gWork').innerHTML='';$('#goGroup').disabled=true;$('#result').innerHTML='';$('#goSort').disabled=true;clearInterval(poll);poll=setInterval(tick,700);tick()}
@@ -233,7 +236,7 @@ async function tick(){const j=await api('/api/job');const pc=j.total?Math.round(
 async function showResult(slug){const ev=await api('/api/events/'+encodeURIComponent(slug));const c=ev.counts;
  $('#result').innerHTML=`<div class="card"><h2>${t('done')}: ${esc(ev.name)}</h2><div class="stats">
  <div class="stat"><b>${c.sorted}</b>${t('sorted')}</div><div class="stat w"><b>${ev.items.filter(i=>i.review&&!i.resolved).length}</b>${t('needReview')}</div>
- <div class="stat"><b>${c.noface}</b>${t('noFace')}</div><div class="stat"><b>${c.nomatch}</b>${t('noMatch')}</div>${c.error?`<div class="stat"><b>${c.error}</b>${t('errors')}</div>`:''}${c.duplicate?`<div class="stat"><b>${c.duplicate}</b>${t('dupN')}</div>`:''}</div>
+ <div class="stat"><b>${c.noface}</b>${t('noFace')}</div><div class="stat"><b>${c.nomatch}</b>${t('noMatch')}</div>${c.error?`<div class="stat"><b>${c.error}</b>${t('errors')}</div>`:''}${c.duplicate?`<div class="stat"><b>${c.duplicate}</b>${t('dupN')}</div>`:''}${c.staff?`<div class="stat"><b>${c.staff}</b>${t('staffOnly')}</div>`:''}</div>
  <button class="s" data-open="${esc(ev.out)}">${t('openOut')}</button> <button class="s" id="toFiles2">${t('tab_files')}</button> <button class="p" id="toRev">${t('goReview')}</button></div>`;
  $('#toRev').onclick=()=>{$('#evSel').value=slug;show('review')};$('#toFiles2').onclick=()=>{$('#evSel3').value=slug;show('files')};
  $('#result').querySelector('[data-open]').onclick=e=>post('/api/open',{path:e.target.dataset.open}).catch(x=>say(x.message,1))}
@@ -273,7 +276,7 @@ function renderGroups(){const big=G.filter(g=>g.nfi>=2||g.nf>=3),sm=G.filter(g=>
  <label style="margin:0"><input type="checkbox" data-ign ${g.ign?'checked':''}> ${t('ignore')}</label></div>
  <div class="fg">${g.faces.map(k=>`<span class="fw"><img src="/ccrop/${encodeURIComponent(GS)}/${k}.jpg" data-k="${k}" title="${t('enlarge')}" class="${g.drop.has(k)?'x':''}"><button data-rm="${k}" title="${t('removeFace')}">✕</button></span>`).join('')}</div>
  <div class="gf"><select data-child><option value="">${t('existing')}</option>${kids.map(c=>`<option value="${c.id}" ${g.child===c.id?'selected':''}>${esc(c.name)} (${esc(c.family)})</option>`).join('')}</select>
- ${g.child?'':`<input data-f="name" placeholder="${t('childName')}" value="${esc(g.name)}"><input data-f="email" placeholder="${t('email')}" value="${esc(g.email)}">`}</div></div>`;
+ ${g.child?'':`<label class="mut" style="display:flex;gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" data-staff ${g.staff?'checked':''} style="width:auto">${t('staffTxt')}</label><input data-f="name" placeholder="${t('childName')}" value="${esc(g.name)}"><input data-f="email" placeholder="${t('email')}" value="${esc(g.email)}">`}</div></div>`;
  $('#gWork').innerHTML=`<div class="card"><h2>${t('grpReview')} — ${esc(GM.name)}</h2><p class="mut">${t('grpHint')}</p>
  <p class="mut">${GM.total} ${t('filesWord')} · ${GM.noface} ${t('noFaceN')}${GM.dups?` · ${GM.dups} ${t('dupN')}`:''}</p>
  <p><button class="s" id="gMerge">${t('merge')}</button> <button class="p" id="gApply">${t('apply')}</button></p>
@@ -282,9 +285,9 @@ function renderGroups(){const big=G.filter(g=>g.nfi>=2||g.nf>=3),sm=G.filter(g=>
  ${GM.nofaces.length?`<div class="card"><h2>${t('nfTitle')} (${GM.nofaces.length})</h2><p class="mut">${t('nfHelp')}</p><div class="nf" id="gNF"></div></div>`:''}`;renderNF();
  $('#gMerge').onclick=()=>{const s=G.filter(g=>g.sel);if(s.length<2)return;const m=s[0];s.slice(1).forEach(o=>mergeInto(m,o));
   G=G.filter(g=>!g.dead);G.forEach(g=>g.sel=false);renderGroups()};
- $('#gApply').onclick=async()=>{const groups=G.filter(g=>!g.ign&&(g.child||g.name.trim())).map(g=>({cluster_ids:g.ids,child_id:g.child||null,name:g.name,email:g.email,drop:[...g.drop]}));const manual=Object.entries(NF).filter(([k,v])=>v&&v.length).map(([k,v])=>({fi:+k,families:v}));
+ $('#gApply').onclick=async()=>{const groups=G.filter(g=>!g.ign&&(g.child||g.name.trim())).map(g=>({cluster_ids:g.ids,child_id:g.child||null,name:g.name,email:g.email,staff:!!g.staff,drop:[...g.drop]}));const manual=Object.entries(NF).filter(([k,v])=>v&&v.length).map(([k,v])=>({fi:+k,families:v}));
   if(!groups.length)return say(lang==='ja'?'少なくとも1つのグループに名前を入力してください。':'Type a name in at least one group first.',1);$('#gApply').disabled=true;
-  try{const r=await post('/api/cluster/'+encodeURIComponent(GS)+'/apply',{groups,manual});$('#gWork').innerHTML=`<div class="card"><h2>✓ ${t('grpDone')}</h2><div class="stats"><div class="stat"><b>${r.counts.sorted}</b>${t('sorted')}</div><div class="stat"><b>${r.counts.nomatch}</b>${t('noMatch')}</div><div class="stat"><b>${r.counts.noface}</b>${t('noFace')}</div><div class="stat"><b>${r.new_children}</b>${t('nChild')}</div>${r.counts.duplicate?`<div class="stat"><b>${r.counts.duplicate}</b>${t('dupN')}</div>`:''}</div><button class="s" id="openNF">${t('openOut')}</button> <button class="s" id="toFiles">${t('tab_files')}</button> <button class="p" id="toShare">${t('tab_share')}</button></div>`;
+  try{const r=await post('/api/cluster/'+encodeURIComponent(GS)+'/apply',{groups,manual});$('#gWork').innerHTML=`<div class="card"><h2>✓ ${t('grpDone')}</h2><div class="stats"><div class="stat"><b>${r.counts.sorted}</b>${t('sorted')}</div><div class="stat"><b>${r.counts.nomatch}</b>${t('noMatch')}</div><div class="stat"><b>${r.counts.noface}</b>${t('noFace')}</div><div class="stat"><b>${r.new_children}</b>${t('nChild')}</div>${r.counts.staff?`<div class="stat"><b>${r.counts.staff}</b>${t('staffOnly')}</div>`:''}${r.counts.duplicate?`<div class="stat"><b>${r.counts.duplicate}</b>${t('dupN')}</div>`:''}</div><button class="s" id="openNF">${t('openOut')}</button> <button class="s" id="toFiles">${t('tab_files')}</button> <button class="p" id="toShare">${t('tab_share')}</button></div>`;
    $('#toFiles').onclick=()=>{$('#evSel3').value=GM.slug;show('files')};
    $('#openNF').onclick=()=>post('/api/open',{path:GM.out_dir}).catch(x=>say(x.message,1));
    await load();show('group');$('#toShare').onclick=()=>{$('#evSel2').value=GM.slug;show('share')}}catch(x){say(x.message,1);$('#gApply').disabled=false}}}
@@ -293,6 +296,7 @@ $('#gWork').addEventListener('input',e=>{const c=e.target.closest('[data-g]');if
 $('#gWork').addEventListener('change',e=>{if(e.target.dataset.nf){const k=e.target.dataset.nf,a=[...(NF[k]||[])];a[+e.target.dataset.j]=e.target.value;NF[k]=[...new Set(a.filter(Boolean))];renderNF();return}
  const c=e.target.closest('[data-g]');if(!c)return;const g=G[+c.dataset.g];
  if(e.target.matches('[data-sel]')){g.sel=e.target.checked;c.classList.toggle('sel',g.sel)}
+ else if(e.target.matches('[data-staff]')){g.staff=e.target.checked}
  else if(e.target.matches('[data-ign]')){g.ign=e.target.checked;c.classList.toggle('ign',g.ign)}
  else if(e.target.matches('[data-child]')){g.child=e.target.value;renderGroups()}
  else if(e.target.matches('[data-mergeinto]')){const o=G[+e.target.value];if(e.target.value===''||!o)return;mergeInto(o,g);G=G.filter(x=>!x.dead);G.forEach(x=>x.sel=false);renderGroups()}});

@@ -174,7 +174,7 @@ def apply(store, slug, groups, manual=()):
     d, _ = _paths(slug)
     E = np.load(d / "emb.npy")
     by_id = {c["id"]: c for c in m["clusters"]}
-    face_family = {}
+    face_family, face_staff = {}, {}
     new_kids = 0
     for g in groups:
         drop = set(g.get("drop", []))
@@ -186,7 +186,7 @@ def apply(store, slug, groups, manual=()):
             name = (g.get("name") or "").strip()
             if not name:
                 continue  # unnamed groups are skipped
-            child = store.add_child(name, name, (g.get("email") or "").strip())
+            child = store.add_child(name, name, (g.get("email") or "").strip(), "staff" if g.get("staff") else "child")
             new_kids += 1
         sub = E[ks]
         cen = sub.mean(0)
@@ -194,22 +194,28 @@ def apply(store, slug, groups, manual=()):
         pick = np.argsort(-(sub @ cen))[:6]  # most typical faces become the reference samples
         store.add_faces(child["id"], sub[pick], [(d / "crops" / f"{ks[i]}.jpg").read_bytes() for i in pick])
         for k in ks:
-            face_family[k] = child["family"]
-    per_file, has_face = {}, set()
+            if child.get("role") == "staff":
+                face_staff[k] = child["name"]
+            else:
+                face_family[k] = child["family"]
+    per_file, has_face, staff_in = {}, set(), {}
     for f in m["faces"]:
         has_face.add(f["fi"])
+        if f["k"] in face_staff:
+            staff_in.setdefault(f["fi"], set()).add(face_staff[f["k"]])
         fam = face_family.get(f["k"])
         if fam:
             per_file.setdefault(f["fi"], {}).setdefault(fam, 0)
             per_file[f["fi"]][fam] += 1
-    known = {c["family"] for c in store.children}
+    known = {c["family"] for c in store.children if c.get("role") != "staff"}
     hand = {}  # file index -> families chosen by hand for photos the AI could not read
     for x in manual:
         fams = sorted({f for f in x.get("families", []) if f in known})
         if fams and 0 <= x.get("fi", -1) < len(m["files"]):
             hand[x["fi"]] = fams
     out = Path(m["out"])
-    counts = {"sorted": 0, "review": 0, "noface": 0, "nomatch": 0, "error": 0, "duplicate": 0}
+    counts = {"sorted": 0, "review": 0, "noface": 0, "nomatch": 0, "error": 0, "staff": 0, "duplicate": 0}
+    make_staff = store.settings.get("staff_groups", True)
     for dp in m.get("dups", []):  # skipped as duplicates: kept aside, never sent to a family
         if Path(dp["path"]).is_file():
             J.copy_unique(Path(dp["path"]), out / "_Skipped duplicates")
@@ -218,6 +224,9 @@ def apply(store, slug, groups, manual=()):
         need = 2 if m["vids"][i] and m["nframes"][i] >= 4 else 1
         fams = sorted(f for f, n in per_file.get(i, {}).items() if n >= need)
         p = _fpath(m, i)
+        if make_staff:
+            for sname in sorted(staff_in.get(i, ())):
+                J.copy_unique(p, out / "_Staff" / J.safe_name(sname))
         if i in hand and i not in has_face:
             for f in hand[i]:
                 J.copy_unique(p, out / J.safe_name(f))
@@ -226,6 +235,8 @@ def apply(store, slug, groups, manual=()):
             for f in fams:
                 J.copy_unique(p, out / J.safe_name(f))
             counts["sorted"] += 1
+        elif i in staff_in:  # only staff recognised: ignored for families, not an unknown face
+            counts["staff"] += 1
         elif i in has_face:
             J.copy_unique(p, out / "_Unsorted" / "No match")
             counts["nomatch"] += 1

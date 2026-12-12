@@ -48,7 +48,7 @@ def index():
 def state():
     kids = [{**c, "crops": store.face_files(c["id"])} for c in store.children]
     return jsonify(children=kids, settings=store.settings, events=store.list_events(),
-                   families=sorted({c["family"] for c in store.children}), job=job.JOB, platform=sys.platform)
+                   families=sorted({c["family"] for c in store.children if c.get("role") != "staff"}), job=job.JOB, platform=sys.platform)
 
 
 @app.post("/api/children")
@@ -74,7 +74,8 @@ def add_child():
         crops.append(crop_face(small, big.box))
     if not embs:
         return err("No clear face found in the photo(s). Use a sharp, front-facing photo.")
-    c = store.get(cid) if cid else store.add_child(name, family, email)
+    role = "staff" if request.form.get("role") == "staff" else "child"
+    c = store.get(cid) if cid else store.add_child(name, family, email, role)
     if c is None:
         return err("Unknown child", 404)
     store.add_faces(c["id"], embs, crops)
@@ -100,6 +101,8 @@ def set_settings():
             store.settings[k] = min(hi, max(lo, float(d[k])))
     if "cluster" in d:
         store.settings["cluster"] = min(0.8, max(0.25, float(d["cluster"])))
+    if "staff_groups" in d:
+        store.settings["staff_groups"] = bool(d["staff_groups"])
     if d.get("lang") in ("en", "ja"):
         store.settings["lang"] = d["lang"]
     store.save_settings()

@@ -28,7 +28,9 @@ def match_face(emb, gallery, cfg):
         return {"kind": "none"}
     s, g = scored[0]
     other = next((s2 for s2, g2 in scored[1:] if g2["family"] != g["family"]), -1.0)
-    base = {"child_id": g["id"], "name": g["name"], "family": g["family"], "score": round(s, 3)}
+    if g.get("role") == "staff" and s >= cfg["review"]:  # staff never decide a family, so no margin test is needed
+        return {"kind": "staff", "child_id": g["id"], "name": g["name"], "family": g["family"], "role": "staff", "score": round(s, 3)}
+    base = {"child_id": g["id"], "name": g["name"], "family": g["family"], "role": g.get("role", "child"), "score": round(s, 3)}
     if s >= cfg["auto"] and s - other >= cfg["margin"]:
         return {"kind": "auto", **base}
     if s >= cfg["review"]:
@@ -41,7 +43,7 @@ def analyze(path, is_video, engine, gallery, cfg):
     frames = [f for f in frames if f is not None]
     if not frames:
         return {"status": "error"}, None
-    fam_hits, maybe, nfaces = {}, {}, 0
+    fam_hits, maybe, nfaces, staff = {}, {}, 0, set()
     best = None  # frame with most faces, kept for the review thumbnail
     for fr in frames:
         faces, small = engine.faces(fr)
@@ -50,7 +52,9 @@ def analyze(path, is_video, engine, gallery, cfg):
         for f in faces:
             m = match_face(f.emb, gallery, cfg)
             marks.append((f.box, m["kind"]))
-            if m["kind"] == "auto":
+            if m["kind"] == "staff":  # a staff member: never decides a family, never counts as an unknown face
+                staff.add(m["name"])
+            elif m["kind"] == "auto":
                 h = fam_hits.setdefault(m["family"], {"hits": 0, **m})
                 h["hits"] += 1
                 h["score"] = max(h["score"], m["score"])
@@ -75,10 +79,12 @@ def analyze(path, is_video, engine, gallery, cfg):
         status = "sorted"
     elif suggestions:
         status = "review"
+    elif staff:
+        status = "staff"  # only staff recognised: not a family photo, not "no match"
     else:
         status = "nomatch"
     return {"status": status, "families": confirmed, "suggestions": suggestions,
-            "review": bool(suggestions)}, best
+            "review": bool(suggestions), "staff": sorted(staff)}, best
 
 
 def make_thumb(best, out_path):
@@ -86,7 +92,7 @@ def make_thumb(best, out_path):
     img = small.copy()
     th = max(2, img.shape[1] // 300)
     for (x, y, w, h), kind in marks:
-        col = {"auto": (80, 170, 60), "maybe": (0, 150, 255)}.get(kind, (160, 160, 160))
+        col = {"auto": (80, 170, 60), "maybe": (0, 150, 255), "staff": (200, 120, 40)}.get(kind, (160, 160, 160))
         cv2.rectangle(img, (x, y), (x + w, y + h), col, th)
     s = 560 / max(img.shape[:2])
     if s < 1:
@@ -181,7 +187,7 @@ def _run(store, engine, gallery, slug, name, srcs, out, items_in, dup_level=None
             items_in, skipped = drop_duplicates(items_in, dup_level)
             for p, _rel, _of in skipped:  # kept aside (not deleted) so a wrong call can be undone by hand
                 copy_unique(p, out / "_Skipped duplicates")
-        items, counts = [], {"sorted": 0, "review": 0, "noface": 0, "nomatch": 0, "error": 0, "duplicate": len(skipped)}
+        items, counts = [], {"sorted": 0, "review": 0, "noface": 0, "nomatch": 0, "error": 0, "staff": 0, "duplicate": len(skipped)}
         fam_files = {}
         for i, (p, rel) in enumerate(items_in):
             JOB.update(done=i, current=p.name)
@@ -195,6 +201,9 @@ def _run(store, engine, gallery, slug, name, srcs, out, items_in, dup_level=None
             for fam in res.get("families", []):
                 copy_unique(p, out / safe_name(fam))
                 fam_files[fam] = fam_files.get(fam, 0) + 1
+            if cfg.get("staff_groups", True):  # one folder per staff member, for every photo they appear in
+                for sname in res.get("staff", []):
+                    copy_unique(p, out / "_Staff" / safe_name(sname))
             if res.get("review"):
                 copy_unique(p, out / "_Review")
                 if best:
@@ -218,6 +227,8 @@ def _run(store, engine, gallery, slug, name, srcs, out, items_in, dup_level=None
 def family_emails(store):
     fams = {}
     for c in store.children:
+        if c.get("role") == "staff":
+            continue
         f = fams.setdefault(c["family"], {"emails": set(), "children": []})
         if c.get("email"):
             f["emails"].add(c["email"])
@@ -252,7 +263,7 @@ def resolve_review(store, slug, item_id, families):
         raise ValueError("Unknown item")
     src = file_path(ev, item["rel"], item.get("path"))
     out = Path(ev["out"])
-    known = {c["family"] for c in store.children}
+    known = {c["family"] for c in store.children if c.get("role") != "staff"}
     for fam in families:
         if fam in known and fam not in item["families"]:
             copy_unique(src, out / safe_name(fam))

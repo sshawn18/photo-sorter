@@ -25,7 +25,15 @@ OK_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 
 
 def paired_origins():
-    return set(store.settings.get("cms_origins", []))
+    o = set(store.settings.get("cms_origins", []))
+    try:  # written by the installer that was downloaded from the CMS itself
+        f = DATA / "cms_origin.txt"
+        c = clean_origin(f.read_text(encoding="utf-8-sig").strip()) if f.exists() else None
+        if c:
+            o.add(c)
+    except OSError:
+        pass
+    return o
 
 
 def clean_origin(o):

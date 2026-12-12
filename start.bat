@@ -27,6 +27,8 @@ if not exist venv\Scripts\python.exe (
 )
 venv\Scripts\python -m pip install -q -r requirements.txt || (echo Setup failed. Check your internet connection. & pause & exit /b 1)
 
+if defined PS_PREPARE_ONLY exit /b 0
+
 echo.
 echo Photo Sorter is running. Keep this window open; close it to stop.
 venv\Scripts\python app.py

@@ -3,7 +3,10 @@
 Sorts event photos and videos into one folder per family using face recognition.
 **Everything runs on this PC.** No photo, video or face data is sent to any online service.
 
-## Install - Windows
+## Install - Windows (one click)
+Download **`install.bat`** (or the same file from the CMS: Photo analysis -> Install on a new PC) and double-click it. It installs Git/Python if needed, downloads the app into `%USERPROFILE%\PhotoSorter`, adds a Desktop shortcut and starts it. Safe to run again. If Windows warns, choose *More info -> Run anyway*.
+
+## Install - Windows (manual)
 1. Install Git once: `winget install -e --id Git.Git` (or from git-scm.com).
 2. Download the app:
    ```

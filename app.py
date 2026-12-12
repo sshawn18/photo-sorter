@@ -24,15 +24,51 @@ engine = FaceEngine()
 OK_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 
 
+def paired_origins():
+    return set(store.settings.get("cms_origins", []))
+
+
+def clean_origin(o):
+    """'https://cms.example.com' or http://localhost:3111 - scheme + host[:port] only, else None."""
+    from urllib.parse import urlsplit
+    try:
+        u = urlsplit((o or "").strip())
+    except ValueError:
+        return None
+    if u.scheme not in ("http", "https") or not u.hostname or u.path not in ("", "/") or u.query or u.fragment or u.username:
+        return None
+    if u.scheme == "http" and u.hostname not in ("localhost", "127.0.0.1"):
+        return None  # a plain-http CMS is only allowed on this PC
+    return f"{u.scheme}://{u.netloc}"
+
+
 @app.before_request
 def guard():
     # Blocks other websites from talking to this local app (CSRF / DNS rebinding).
+    # The ONLY exception: a CMS address you confirmed yourself on the /pair page.
     if request.host not in OK_HOSTS:
         abort(403)
-    if request.method != "GET":
-        o = request.headers.get("Origin")
-        if o and o.split("//", 1)[-1] not in OK_HOSTS:
+    o = request.headers.get("Origin")
+    ok_origin = (not o) or o.split("//", 1)[-1] in OK_HOSTS or o in paired_origins()
+    if request.method == "OPTIONS":
+        if not (o and o in paired_origins()):
             abort(403)
+        return Response(status=204)
+    if request.method != "GET" and not ok_origin:
+        abort(403)
+
+
+@app.after_request
+def cors(resp):
+    resp.headers["X-Frame-Options"] = "DENY"  # nobody may frame this app (clickjacking the /pair button)
+    o = request.headers.get("Origin")
+    if o and o in paired_origins():
+        resp.headers["Access-Control-Allow-Origin"] = o
+        resp.headers["Vary"] = "Origin"
+        resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
+        resp.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
+        resp.headers["Access-Control-Allow-Private-Network"] = "true"
+    return resp
 
 
 def err(msg, code=400):
@@ -48,7 +84,7 @@ def index():
 def state():
     kids = [{**c, "crops": store.face_files(c["id"])} for c in store.children]
     pub = {k: v for k, v in store.settings.items() if k not in ("cms_token", "gd_client_secret")}
-    link = {"cms": {"connected": cms.configured(store), "url": store.settings.get("cms_url", "")},
+    link = {"cms": {"connected": cms.configured(store), "url": store.settings.get("cms_url", ""), "paired": sorted(paired_origins())},
             "drive": {"configured": gdrive.configured(store), "connected": gdrive.connected(store)}}
     return jsonify(children=kids, settings=pub, link=link, events=store.list_events(),
                    families=sorted({c["family"] for c in store.children if c.get("role") != "staff"}), job=job.JOB, platform=sys.platform)
@@ -57,7 +93,7 @@ def state():
 @app.post("/api/children")
 def add_child():
     name = request.form.get("name", "").strip()
-    family = name  # one name: the child's name is also the folder name
+    family = request.form.get("family", "").strip() or name  # default: the child's name is also the folder name
     email = request.form.get("email", "").strip()
     cid = request.form.get("id")
     if not cid and not name:
@@ -81,6 +117,8 @@ def add_child():
     c = store.get(cid) if cid else store.add_child(name, family, email, role)
     if c is None:
         return err("Unknown child", 404)
+    if request.form.get("cms_person_id", "").isdigit():
+        c["cms"] = {"person_id": int(request.form["cms_person_id"]), "household_id": int(request.form.get("cms_household_id") or 0)}
     store.add_faces(c["id"], embs, crops)
     return jsonify(ok=True, added=len(embs), skipped=bad)
 
@@ -353,6 +391,53 @@ def open_folder():
     return jsonify(ok=True)
 
 
+@app.get("/pair")
+def pair_page():
+    from markupsafe import escape
+    o = clean_origin(request.args.get("origin"))
+    if not o:
+        return "<!doctype html><meta charset=utf-8><body style='font-family:sans-serif;padding:40px'>Missing or invalid CMS address.", 400
+    done = o in paired_origins()
+    body = (f"<p><b>{escape(o)}</b> is already allowed. You can close this tab.</p>" if done else
+            f"<p>Allow the CMS at <b>{escape(o)}</b> to use Photo Sorter on this PC?</p>"
+            "<p style='color:#555'>It will be able to start sorts and add faces here, only while you are signed in to that CMS in this browser. "
+            "Photos and face data still never leave this PC.</p>"
+            "<button id=ok style='padding:10px 18px;font-size:16px'>Allow</button> <span id=m></span>"
+            f"<script>document.getElementById('ok').onclick=async()=>{{const r=await fetch('/api/pair',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{origin:{__import__('json').dumps(o)}}})}});"
+            "document.getElementById('m').textContent=r.ok?'Done. Go back to the CMS tab and reload it.':'Could not save.';}</script>")
+    return f"<!doctype html><meta charset=utf-8><body style='font-family:sans-serif;padding:40px;max-width:560px'><h2>Photo Sorter</h2>{body}"
+
+
+@app.post("/api/pair")
+def pair():
+    o = clean_origin((request.get_json(force=True, silent=True) or {}).get("origin"))
+    if not o:
+        return err("Invalid CMS address.")
+    store.settings["cms_origins"] = sorted(paired_origins() | {o})
+    store.save_settings()
+    return jsonify(ok=True)
+
+
+@app.post("/api/pair/remove")
+def unpair():
+    o = (request.get_json(force=True, silent=True) or {}).get("origin")
+    store.settings["cms_origins"] = sorted(paired_origins() - {o})
+    store.save_settings()
+    return jsonify(ok=True)
+
+
+@app.post("/api/import/stays")
+def import_stays():
+    """The CMS page hands over today's stays (family -> stay id), so links can be attached later."""
+    m = store._load("cms_stays.json", {})
+    for s in (request.get_json(force=True, silent=True) or {}).get("stays", []):
+        fam, vid = str(s.get("family", "")).strip(), s.get("visit_id")
+        if fam and isinstance(vid, int):
+            m[fam] = {"visit_id": vid, "household_id": s.get("household_id"), "check_in": s.get("check_in", ""), "check_out": s.get("check_out", ""), "link": s.get("link")}
+    store._save("cms_stays.json", m)
+    return jsonify(ok=True, stays=len(m))
+
+
 @app.post("/api/cms/connect")
 def cms_connect():
     d = request.get_json(force=True)
@@ -418,8 +503,8 @@ def publish(slug):
     ev = store.load_event(slug)
     if not ev:
         return err("Unknown event", 404)
-    if not cms.configured(store) or not gdrive.connected(store):
-        return err("Connect the CMS and Google Drive first (Settings).")
+    if not gdrive.connected(store):
+        return err("Connect Google Drive first (Settings & privacy -> Google Drive).")
     rows, push = [], []
     try:
         root = gdrive.find_folder(store, Path(ev["out"]).name)
@@ -436,7 +521,7 @@ def publish(slug):
             link = gdrive.share_link(store, fid)
             push.append({"visit_id": stay["visit_id"], "url": link})
             rows.append({"family": fam, "status": "linked", "link": link, "visit_id": stay["visit_id"]})
-        if push:
+        if push and cms.configured(store):  # with a key Photo Sorter writes the links itself; otherwise the CMS page does
             res = {x["visit_id"]: x for x in cms.push_links(store, push)}
             for r in rows:
                 if r["status"] == "linked" and not res.get(r["visit_id"], {}).get("ok"):

@@ -127,6 +127,9 @@ def add_child():
         return err("Unknown child", 404)
     if request.form.get("cms_person_id", "").isdigit():
         c["cms"] = {"person_id": int(request.form["cms_person_id"]), "household_id": int(request.form.get("cms_household_id") or 0)}
+    import re as _re
+    if _re.fullmatch(r"[a-f0-9]{32}", request.form.get("cms_staff_id", "")):
+        c["cms_staff"] = request.form["cms_staff_id"]  # this staff member comes from the CMS list
     store.add_faces(c["id"], embs, crops)
     return jsonify(ok=True, added=len(embs), skipped=bad)
 

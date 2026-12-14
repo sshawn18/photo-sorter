@@ -215,6 +215,11 @@ def copy_file(store, fid, parent, name=None):
     return r["id"]
 
 
+def trash_file(store, fid):
+    """Move a file this app made to the Drive bin (used to undo a copy)."""
+    _api(store, f"/files/{fid}", {"supportsAllDrives": "true", "fields": "id"}, "PATCH", {"trashed": True})
+
+
 def find_folder(store, name, parent=None):
     """Newest folder called `name` (inside `parent` when given), or None."""
     esc = name.replace("\\", "\\\\").replace("'", "\\'")

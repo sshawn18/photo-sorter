@@ -17,6 +17,7 @@ import json
 import re
 import tempfile
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -98,6 +99,97 @@ def booking_names(bookings):
         used.add(name.lower())
         out[b["visit_id"]] = name
     return out
+
+
+# ---- the review screen: unsure photos, decided by a person -----------------------------------------------
+def _remember_bookings(book):
+    """Which bookings the review screen can file a photo under (kept between runs, any PC re-derives it)."""
+    path = RUNS / "bookings.json"
+    try:
+        cur = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        cur = {}
+    for vid, b in book.items():
+        cur[str(vid)] = {"visit_id": vid, "family": b["family"], "household_id": b["household_id"], "name": b["name"], "dates": b["dates"], "t": time.time()}
+    keep = dict(sorted(cur.items(), key=lambda kv: -kv[1].get("t", 0))[:300])
+    RUNS.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(keep, ensure_ascii=False), encoding="utf-8")
+
+
+def _bookings():
+    try:
+        return json.loads((RUNS / "bookings.json").read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _states():
+    RUNS.mkdir(parents=True, exist_ok=True)
+    for p in sorted(RUNS.glob("????-??-??.json")):
+        yield p.stem, load_state(p.stem)
+
+
+def review_list(store):
+    book = _bookings()
+    items, done = [], []
+    for date, st in _states():
+        for fid, e in st.get("files", {}).items():
+            if e.get("s") == "review" and e.get("n"):
+                sug = [{"visit_id": v, "score": s, "name": book.get(str(v), {}).get("name", ""), "family": book.get(str(v), {}).get("family", "")} for v, s in e.get("sug", []) if str(v) in book]
+                items.append({"id": fid, "date": e.get("d", date), "name": e["n"], "sug": sug})
+            elif e.get("s") in ("manual", "dismissed") and e.get("n"):
+                done.append({"id": fid, "date": e.get("d", date), "name": e["n"], "action": e["s"], "visit_id": (e.get("v") or [None])[0], "t": e.get("t", 0)})
+    done.sort(key=lambda x: -x["t"])
+    day_books = [{"visit_id": b["visit_id"], "family": b["family"], "name": b["name"], "dates": b["dates"]} for b in book.values()]
+    return {"items": items[:400], "total": len(items), "done": done[:20], "bookings": day_books}
+
+
+def _find_entry(file_id):
+    if not ID_RE.match(str(file_id)):
+        raise ValueError("Bad photo id.")
+    for date, st in _states():
+        if file_id in st.get("files", {}):
+            return date, st, st["files"][file_id]
+    raise ValueError("That photo is no longer in the list.")
+
+
+def review_assign(store, file_id, visit_id):
+    date, st, e = _find_entry(file_id)
+    b = _bookings().get(str(visit_id))
+    if not b:
+        raise ValueError("That booking is not known to this PC yet. Press Sort photos once, then try again.")
+    out = gdrive.find_folder(store, OUT_NAME) or gdrive.create_folder(store, OUT_NAME, "root")
+    parent = gdrive.find_folder(store, GUESTS_NAME, out) or gdrive.create_folder(store, GUESTS_NAME, out)
+    fid = gdrive.find_folder(store, b["name"], parent) or gdrive.create_folder(store, b["name"], parent)
+    have = _names(gdrive.list_children(store, fid, "image", 2000))
+    copy_id = None
+    if (e.get("n"), e.get("z", "")) not in have:
+        copy_id = gdrive.copy_file(store, file_id, fid, e.get("n"))
+    link = gdrive.share_link(store, fid)
+    e.update(s="manual", v=[int(visit_id)], copy=copy_id, t=time.time())
+    save_state(date, st)
+    return {"ok": True, "link": link, "visit_id": int(visit_id), "family": b["family"], "name": b["name"]}
+
+
+def review_dismiss(file_id):
+    date, st, e = _find_entry(file_id)
+    e.update(s="dismissed", t=time.time())
+    save_state(date, st)
+    return {"ok": True}
+
+
+def review_undo(store, file_id):
+    date, st, e = _find_entry(file_id)
+    if e.get("s") == "manual" and e.get("copy"):
+        try:
+            gdrive.trash_file(store, e["copy"])
+        except gdrive.DriveError:
+            pass  # already gone: nothing left to undo in Drive
+    e.update(s="review")
+    e.pop("copy", None)
+    e.pop("v", None)
+    save_state(date, st)
+    return {"ok": True}
 
 
 # ---- request checking --------------------------------------------------------------------------
@@ -225,7 +317,7 @@ def _do(store, engine, c, rep):
     for d in missing:
         who = [b["family"] for b in active if d in b["dates"]]
         if d < today:
-            rep["attention"].append({"kind": "no_folder", "date": d, "families": who[:6],
+            rep["attention"].append({"kind": "no_folder", "date": d, "families": who[:6], "candidates": recent[:40],
                                      "text": f"No photo folder for {d} (guests that day: {', '.join(who[:4])}{' ...' if len(who) > 4 else ''}). Name it with the date, like {d.replace('-', '')}."})
 
     # ---- who can be recognised ---------------------------------------------------------------
@@ -371,10 +463,11 @@ def _do(store, engine, c, rep):
                             unknown.append(fc.emb)
                 vids = sorted(int(k[1:]) for k in auto if k[1:].isdigit() and int(k[1:]) in in_scope)
                 size = str(f.get("size", ""))
-                if vids:
+                if vids or maybe or nomatch:
                     sc = 320 / max(small.shape[:2])
                     cv2.imwrite(str(thumbdir / f"{f['id']}.jpg"),
                                 cv2.resize(small, None, fx=min(1, sc), fy=min(1, sc), interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 75])
+                if vids:
                     for vid in vids:
                         key = (f["name"], size)
                         fid = folder_for(vid)
@@ -393,7 +486,8 @@ def _do(store, engine, c, rep):
                         gdrive.copy_file(store, f["id"], rid, f["name"])
                         review_have[day["id"]].add(key)
                     cnt["review"] += 1
-                    st["files"][f["id"]] = {"s": "review"}
+                    sug = sorted(((int(k[1:]), round(float(v), 2)) for k, v in maybe.items() if k[1:].isdigit() and int(k[1:]) in in_scope), key=lambda x: -x[1])[:3]
+                    st["files"][f["id"]] = {"s": "review", "d": d, "n": f["name"], "z": size, "sug": sug, "rid": rid}
                 elif staff_seen:
                     cnt["staff_only"] += 1
                     st["files"][f["id"]] = {"s": "staff"}
@@ -405,6 +499,7 @@ def _do(store, engine, c, rep):
             b["photos"] = len(have.get(vid, ()))
             if b["folder_id"] and b["photos"]:
                 b["link"] = gdrive.share_link(store, b["folder_id"])
+        _remember_bookings(book)
     finally:
         for fp in tmpdir.glob("*"):
             fp.unlink(missing_ok=True)

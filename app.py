@@ -589,6 +589,41 @@ def run_thumb(fid):
     return send_from_directory((drive_run.RUNS / "thumbs").resolve(), f"{fid}.jpg")
 
 
+@app.get("/api/review")
+def review_items():
+    """Photos the run was unsure about, with the bookings they most likely belong to."""
+    return jsonify(drive_run.review_list(store))
+
+
+def _review(fn, *a):
+    if job.JOB.get("running"):
+        return err("A sort is running. Try again when it has finished.")
+    try:
+        return jsonify(fn(*a))
+    except (ValueError, gdrive.DriveError) as e:
+        return err(str(e))
+
+
+@app.post("/api/review/assign")
+def review_assign():
+    d = request.get_json(force=True, silent=True) or {}
+    if not isinstance(d.get("visit_id"), int):
+        return err("Choose a booking.")
+    return _review(drive_run.review_assign, store, str(d.get("file_id", "")), d["visit_id"])
+
+
+@app.post("/api/review/dismiss")
+def review_dismiss():
+    d = request.get_json(force=True, silent=True) or {}
+    return _review(drive_run.review_dismiss, str(d.get("file_id", "")))
+
+
+@app.post("/api/review/undo")
+def review_undo():
+    d = request.get_json(force=True, silent=True) or {}
+    return _review(drive_run.review_undo, store, str(d.get("file_id", "")))
+
+
 @app.post("/api/drive/pass")
 def drive_pass():
     """The CMS's shared Google sign-in, as a short-lived token (kept in memory only)."""

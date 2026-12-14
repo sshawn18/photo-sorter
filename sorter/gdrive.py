@@ -23,6 +23,24 @@ class DriveError(Exception):
     pass
 
 
+# A short-lived access token handed over by the CMS (its ONE shared Google sign-in). Kept in
+# memory only: never written to disk, gone when Photo Sorter closes.
+PASS = {"token": None, "exp": 0.0, "root": None}
+
+
+def set_pass(token, expires_at_ms, root=None):
+    if not isinstance(token, str) or not (20 <= len(token) <= 4096) or not token.isprintable() or " " in token:
+        raise DriveError("The Drive pass from the CMS is not valid.")
+    exp = float(expires_at_ms) / 1000.0
+    if exp < time.time() + 120:
+        raise DriveError("The Drive pass from the CMS has already expired.")
+    PASS.update(token=token, exp=exp, root=root)
+
+
+def pass_valid():
+    return bool(PASS["token"]) and PASS["exp"] > time.time() + 30
+
+
 def configured(store):
     return bool(store.settings.get("gd_client_id") and store.settings.get("gd_client_secret"))
 
@@ -35,7 +53,7 @@ def _tok():
 
 
 def connected(store):
-    return configured(store) and bool(_tok().get("refresh_token"))
+    return pass_valid() or (configured(store) and bool(_tok().get("refresh_token")))
 
 
 def auth_url(store, redirect, state):
@@ -73,6 +91,10 @@ def disconnect(store):
 
 
 def _access(store):
+    if pass_valid():
+        return PASS["token"]
+    if PASS["token"] and not (configured(store) and _tok().get("refresh_token")):
+        raise DriveError("The Google Drive pass from the CMS has expired. Press Sort photos again.")
     t = _tok()
     if t.get("access_token") and t.get("expires", 0) > time.time():
         return t["access_token"]
@@ -127,7 +149,7 @@ def list_children(store, parent, kind="any", limit=1000):
         q += " and mimeType contains 'image/'"
     out, token = [], None
     while len(out) < limit:
-        p = {"q": q, "fields": "nextPageToken,files(id,name,mimeType,modifiedTime,size)", "pageSize": 200,
+        p = {"q": q, "fields": "nextPageToken,files(id,name,mimeType,modifiedTime,size,thumbnailLink)", "pageSize": 200,
              "orderBy": "name", **ALL}
         if token:
             p["pageToken"] = token
@@ -147,14 +169,49 @@ def download(store, fid):
     return _open(store, f"/files/{fid}", {"alt": "media", "supportsAllDrives": "true"}, timeout=120)
 
 
+def fetch_for_match(store, f):
+    """Bytes to find faces in -> (bytes, is_jpeg_thumbnail). Prefers Drive's own 1600px preview
+    (far smaller than the original); any trouble falls back to the original file."""
+    link = f.get("thumbnailLink")
+    if link and link.startswith("https://"):
+        try:
+            import re
+            url = re.sub(r"=s\d+(-[a-z0-9-]+)?$", "", link) + "=s1600"
+            req = urllib.request.Request(url, headers={"Authorization": "Bearer " + _access(store)})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                data = r.read()
+            if len(data) > 2000:
+                return data, True
+        except Exception:
+            pass
+    return download(store, f["id"]), False
+
+
+def list_images_deep(store, folder, depth=2, limit=5000):
+    """Photos in a folder and in its sub-folders (cameras / photographers), skipping any folder
+    whose name starts with "_" (our own _Guest folders / _Needs review)."""
+    out = list_children(store, folder, "image", limit)
+    if depth > 0:
+        for sub in list_children(store, folder, "folder", 200):
+            if sub["name"].startswith("_"):
+                continue
+            out += list_images_deep(store, sub["id"], depth - 1, limit - len(out))
+            if len(out) >= limit:
+                break
+    return out[:limit]
+
+
 def create_folder(store, name, parent):
     r = _api(store, "/files", {"supportsAllDrives": "true", "fields": "id"}, "POST",
              {"name": name, "mimeType": FOLDER, "parents": [parent]})
     return r["id"]
 
 
-def copy_file(store, fid, parent):
-    r = _api(store, f"/files/{fid}/copy", {"supportsAllDrives": "true", "fields": "id"}, "POST", {"parents": [parent]})
+def copy_file(store, fid, parent, name=None):
+    body = {"parents": [parent]}
+    if name:
+        body["name"] = name  # keep the original name (Drive's own default can be "Copy of ...")
+    r = _api(store, f"/files/{fid}/copy", {"supportsAllDrives": "true", "fields": "id"}, "POST", body)
     return r["id"]
 
 

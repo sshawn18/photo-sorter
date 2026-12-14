@@ -2,6 +2,7 @@
 import csv
 import io
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -93,7 +94,7 @@ def state():
     kids = [{**c, "crops": store.face_files(c["id"])} for c in store.children]
     pub = {k: v for k, v in store.settings.items() if k not in ("cms_token", "gd_client_secret")}
     link = {"cms": {"connected": cms.configured(store), "url": store.settings.get("cms_url", ""), "paired": sorted(paired_origins())},
-            "drive": {"configured": gdrive.configured(store), "connected": gdrive.connected(store), "root": store.settings.get("gd_root_name", "")}}
+            "drive": {"configured": gdrive.configured(store), "connected": gdrive.connected(store), "pass": gdrive.pass_valid(), "root": store.settings.get("gd_root_name", "")}}
     return jsonify(children=kids, settings=pub, link=link, events=store.list_events(),
                    families=sorted({c["family"] for c in store.children if c.get("role") != "staff"}), job=job.JOB, platform=sys.platform)
 
@@ -126,9 +127,10 @@ def add_child():
     if c is None:
         return err("Unknown child", 404)
     if request.form.get("cms_person_id", "").isdigit():
-        c["cms"] = {"person_id": int(request.form["cms_person_id"]), "household_id": int(request.form.get("cms_household_id") or 0)}
-    import re as _re
-    if _re.fullmatch(r"[a-f0-9]{32}", request.form.get("cms_staff_id", "")):
+        sig = request.form.get("cms_photo_sig", "")
+        c["cms"] = {"person_id": int(request.form["cms_person_id"]), "household_id": int(request.form.get("cms_household_id") or 0),
+                    "sig": sig if re.fullmatch(r"[0-9,]{0,100}", sig) else ""}  # which CMS photos this was made from (so a changed photo is re-read)
+    if re.fullmatch(r"[a-f0-9]{32}", request.form.get("cms_staff_id", "")):
         c["cms_staff"] = request.form["cms_staff_id"]  # this staff member comes from the CMS list
     store.add_faces(c["id"], embs, crops)
     return jsonify(ok=True, added=len(embs), skipped=bad)
@@ -580,11 +582,22 @@ def run_cancel():
     return jsonify(ok=True)
 
 
-@app.get("/api/run/thumb/<date>/<fid>.jpg")
-def run_thumb(date, fid):
-    if not drive_run.DATE_RE.match(date) or not drive_run.ID_RE.match(fid):
+@app.get("/api/run/thumb/<fid>.jpg")
+def run_thumb(fid):
+    if not drive_run.ID_RE.match(fid):
         abort(404)
-    return send_from_directory((drive_run.RUNS / date / "thumbs").resolve(), f"{fid}.jpg")
+    return send_from_directory((drive_run.RUNS / "thumbs").resolve(), f"{fid}.jpg")
+
+
+@app.post("/api/drive/pass")
+def drive_pass():
+    """The CMS's shared Google sign-in, as a short-lived token (kept in memory only)."""
+    d = request.get_json(force=True, silent=True) or {}
+    try:
+        gdrive.set_pass(d.get("access_token"), d.get("expires_at"), d.get("root_id"))
+    except (gdrive.DriveError, TypeError, ValueError) as e:
+        return err(str(e))
+    return jsonify(ok=True)
 
 
 @app.post("/api/wipe")

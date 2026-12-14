@@ -98,10 +98,12 @@ work; nothing is typed or uploaded per PC.
 
 **Every day**: staff add photos to that day's folder, anyone presses *Sort photos*. For every booking that still has
 no link (and stays that are on now) it finds the day folders by date, matches faces against the CMS reference photos,
-**copies** the photos into `<daily folder>/_Guest folders/<children> <check-in date>`, and saves the share link on the
+**copies** the photos into `My Drive/Magma Photo Sorter/Guest folders/<children> <check-in date>`, and saves the share link on the
 booking. Parents are skipped unless *Also include parents* is ticked. Anything unclear (no reference photo, several
-folders for a date, unsure faces -> `_Needs review`, families who declined photo use) is listed on the page and kept in
+folders for a date, unsure faces -> `Magma Photo Sorter/Needs review <day>`, families who declined photo use) is listed on the page and kept in
 the run log; handle those by hand. Pressing again only processes new photos; two PCs never double-copy.
+
+Google access is limited to: read photos, and manage only the folders this app creates (it cannot see-and-delete the rest of your Drive).
 
 Face data stays on the PC. The CMS keeps the Google token encrypted; each PC only receives a one-hour pass.
 

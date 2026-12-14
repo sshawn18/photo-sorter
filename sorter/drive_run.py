@@ -30,7 +30,10 @@ from .store import DATA
 RUNS = DATA / "drive_runs"
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,120}$")
-REVIEW_NAME, GUESTS_NAME = "_Needs review", "_Guest folders"
+REVIEW_NAME, GUESTS_NAME = "Needs review", "Guest folders"
+# Everything this tool creates lives under ONE folder of its own in My Drive. Google then only needs
+# permission to read photos and to manage files THIS app made, never to see-and-delete the rest of Drive.
+OUT_NAME = "Magma Photo Sorter"
 BIG_FACE = 60  # px: smaller faces are background people and are not counted as "unknown people"
 MAX_BOOKINGS, MAX_DATES = 400, 62
 
@@ -257,7 +260,8 @@ def _do(store, engine, c, rep):
         return g, sorted(who)
 
     # ---- Drive folders already made (any PC, any earlier run) ---------------------------------------
-    guests_parent = gdrive.find_folder(store, GUESTS_NAME, root)
+    out_root = gdrive.find_folder(store, OUT_NAME)
+    guests_parent = gdrive.find_folder(store, GUESTS_NAME, out_root) if out_root else None
     have = {}  # visit_id -> {(name, size)}
     if guests_parent:
         for vid, b in book.items():
@@ -268,26 +272,34 @@ def _do(store, engine, c, rep):
     review_have = {}  # day folder id -> names
     review_id = {}
 
+    def our_root():
+        nonlocal out_root
+        if not out_root:
+            out_root = gdrive.create_folder(store, OUT_NAME, "root")
+        return out_root
+
     def folder_for(vid):
         nonlocal guests_parent
         b = book[vid]
         if not b["folder_id"]:
             if not guests_parent:
-                guests_parent = gdrive.create_folder(store, GUESTS_NAME, root)
+                guests_parent = gdrive.create_folder(store, GUESTS_NAME, our_root())
             b["folder_id"] = gdrive.find_folder(store, b["name"], guests_parent) or gdrive.create_folder(store, b["name"], guests_parent)
             have.setdefault(vid, set())
         return b["folder_id"]
 
-    def review_for(day_id):
+    def review_for(day):
+        day_id = day["id"]
+        rname = f"{REVIEW_NAME} {day.get('name') or day_id}"
         if day_id not in review_id:
-            rid = gdrive.find_folder(store, REVIEW_NAME, day_id)
+            rid = gdrive.find_folder(store, rname, out_root) if out_root else None
             if rid:
                 review_have[day_id] = _names(gdrive.list_children(store, rid, "image", 2000))
             else:
                 review_have[day_id] = set()
             review_id[day_id] = rid
         if not review_id[day_id]:
-            review_id[day_id] = gdrive.create_folder(store, REVIEW_NAME, day_id)
+            review_id[day_id] = gdrive.create_folder(store, rname, our_root())
         return review_id[day_id]
 
     # ---- list the photos of every day ---------------------------------------------------------------
@@ -375,7 +387,7 @@ def _do(store, engine, c, rep):
                     cnt["matched"] += 1
                     st["files"][f["id"]] = {"s": "matched", "v": vids}
                 elif maybe or nomatch:
-                    rid = review_for(day["id"])
+                    rid = review_for(day)
                     key = (f["name"], size)
                     if key not in review_have[day["id"]]:
                         gdrive.copy_file(store, f["id"], rid, f["name"])
@@ -409,7 +421,7 @@ def _do(store, engine, c, rep):
             rep["attention"].append({"kind": "no_photos", "visit_id": b["visit_id"], "household_id": b["household_id"], "name": b["name"],
                                      "text": f"{b['name']}: no photos of them were found in the day folder(s). Check by hand."})
     if cnt["review"]:
-        rep["attention"].append({"kind": "review", "text": f"{cnt['review']} photo(s) could not be matched. They were copied to '{REVIEW_NAME}' in the day's folder, for staff to sort by hand."})
+        rep["attention"].append({"kind": "review", "text": f"{cnt['review']} photo(s) could not be matched. They were copied to the '{REVIEW_NAME} …' folders inside '{OUT_NAME}' in your My Drive, for staff to sort by hand."})
     cnt["unknown_people"] = _count_people(unknown, cfg.get("cluster", 0.45))
     if cnt["unknown_people"]:
         rep["attention"].append({"kind": "unknown_people", "text": f"About {cnt['unknown_people']} other person/people in the photos matched no booking (extra guests, or someone without a reference photo)."})
